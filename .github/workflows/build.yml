@@ -23,6 +23,10 @@ jobs:
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
           cp overrides/network_security_config.xml android/app/src/main/res/xml/
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p "android/app/src/main/res/mipmap-$d"
+            cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+          done
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
