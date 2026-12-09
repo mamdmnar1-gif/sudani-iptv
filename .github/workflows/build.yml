@@ -62,4 +62,3 @@ jobs:
         with:
           name: sudani-iptv-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
-          
