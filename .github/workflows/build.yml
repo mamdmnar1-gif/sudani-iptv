@@ -22,14 +22,28 @@ jobs:
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           python3 - << 'EOF'
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p, encoding="utf-8").read()
-          if 'xmlns:tools="http://schemas.android.com/tools"' not in s:
-              s = s.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
-          target = 'android:name="id.flutter.flutter_background_service.BackgroundService"'
-          if target in s and 'tools:replace="android:exported"' not in s:
-              s = s.replace(target, target + '\n            tools:replace="android:exported"', 1)
-          open(p, "w", encoding="utf-8").write(s)
+          import xml.etree.ElementTree as ET
+
+          path = "android/app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          ET.register_namespace("tools", "http://schemas.android.com/tools")
+
+          tree = ET.parse(path)
+          root = tree.getroot()
+
+          NS_ANDROID = "{http://schemas.android.com/apk/res/android}"
+          NS_TOOLS = "{http://schemas.android.com/tools}"
+
+          for elem in root.iter("service"):
+              name = elem.attrib.get(NS_ANDROID + "name", "")
+              if "BackgroundService" in name:
+                  existing = elem.attrib.get(NS_TOOLS + "replace", "")
+                  parts = [x.strip() for x in existing.split(",") if x.strip()]
+                  if "android:exported" not in parts:
+                      parts.append("android:exported")
+                  elem.attrib[NS_TOOLS + "replace"] = ",".join(parts)
+
+          tree.write(path, encoding="utf-8", xml_declaration=True)
           EOF
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
