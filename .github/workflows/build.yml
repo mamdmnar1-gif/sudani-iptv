@@ -1,5 +1,6 @@
 name: build-apk
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -20,12 +21,22 @@ jobs:
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          python3 - << 'EOF'
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p, encoding="utf-8").read()
+          if 'xmlns:tools="http://schemas.android.com/tools"' not in s:
+              s = s.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+          target = 'android:name="id.flutter.flutter_background_service.BackgroundService"'
+          if target in s and 'tools:replace="android:exported"' not in s:
+              s = s.replace(target, target + '\n            tools:replace="android:exported"', 1)
+          open(p, "w", encoding="utf-8").write(s)
+          EOF
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
           cp overrides/network_security_config.xml android/app/src/main/res/xml/
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p "android/app/src/main/res/mipmap-$d"
-            cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+            cp "overrides/mipmap/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
           flutter pub get
           flutter build apk --release
