@@ -60,6 +60,21 @@ jobs:
 
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
+
+          bg_path = "lib/core/background_recording_service.dart"
+          with open(bg_path, "r", encoding="utf-8") as f:
+              bg = f.read()
+          if "DartPluginRegistrant" in bg and "import 'dart:ui';" not in bg and 'import "dart:ui";' not in bg:
+              bg = "import 'dart:ui';\n" + bg
+          with open(bg_path, "w", encoding="utf-8") as f:
+              f.write(bg)
+
+          rec_path = "lib/core/live_ts_recorder.dart"
+          with open(rec_path, "r", encoding="utf-8") as f:
+              rec = f.read()
+          rec = re.sub(r"\bconst\s+(LineSplitter\s*\(\)\s*\.convert\s*\()", r"\1", rec)
+          with open(rec_path, "w", encoding="utf-8") as f:
+              f.write(rec)
           EOF
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
