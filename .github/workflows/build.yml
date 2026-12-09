@@ -22,28 +22,44 @@ jobs:
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           python3 - << 'EOF'
-          import xml.etree.ElementTree as ET
+          import re
 
           path = "android/app/src/main/AndroidManifest.xml"
-          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
-          ET.register_namespace("tools", "http://schemas.android.com/tools")
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
 
-          tree = ET.parse(path)
-          root = tree.getroot()
+          if "xmlns:tools=" not in content:
+              content = re.sub(
+                  r"(<manifest\b)",
+                  r'\1 xmlns:tools="http://schemas.android.com/tools"',
+                  content,
+                  count=1,
+              )
 
-          NS_ANDROID = "{http://schemas.android.com/apk/res/android}"
-          NS_TOOLS = "{http://schemas.android.com/tools}"
+          def add_replace(match):
+              block = match.group(0)
+              if "BackgroundService" not in block:
+                  return block
+              if "tools:replace=" in block:
+                  if "android:exported" not in block:
+                      block = re.sub(
+                          r'(tools:replace=["\'])([^"\']*)(["\'])',
+                          r"\1\2,android:exported\3",
+                          block,
+                          count=1,
+                      )
+                  return block
+              return re.sub(
+                  r"(\s*/?>)$",
+                  r'\n            tools:replace="android:exported"\1',
+                  block,
+                  count=1,
+              )
 
-          for elem in root.iter("service"):
-              name = elem.attrib.get(NS_ANDROID + "name", "")
-              if "BackgroundService" in name:
-                  existing = elem.attrib.get(NS_TOOLS + "replace", "")
-                  parts = [x.strip() for x in existing.split(",") if x.strip()]
-                  if "android:exported" not in parts:
-                      parts.append("android:exported")
-                  elem.attrib[NS_TOOLS + "replace"] = ",".join(parts)
+          content = re.sub(r"<service\b.*?</service>|<service\b.*?/>", add_replace, content, flags=re.S)
 
-          tree.write(path, encoding="utf-8", xml_declaration=True)
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(content)
           EOF
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
