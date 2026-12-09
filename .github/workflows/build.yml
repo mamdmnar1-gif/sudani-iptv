@@ -20,6 +20,7 @@ jobs:
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
           cp overrides/network_security_config.xml android/app/src/main/res/xml/
           flutter pub get
