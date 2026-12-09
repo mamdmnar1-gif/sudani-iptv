@@ -50,7 +50,11 @@ jobs:
           cp overrides/network_security_config.xml android/app/src/main/res/xml/
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p "android/app/src/main/res/mipmap-$d"
-            cp "overrides/mipmap/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+            if [ -f "overrides/mipmaps/$d/ic_launcher.png" ]; then
+              cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+            elif [ -f "overrides/mipmap/$d/ic_launcher.png" ]; then
+              cp "overrides/mipmap/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
+            fi
           done
           flutter pub get
           flutter build apk --release
@@ -58,3 +62,4 @@ jobs:
         with:
           name: sudani-iptv-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+          
