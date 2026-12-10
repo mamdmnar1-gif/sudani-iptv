@@ -17,11 +17,18 @@ jobs:
           base64 -d bundle.txt > project.zip
           unzip -o project.zip -d app
           cd app
+          
+          # 1. إنشاء مجلد الأندرويد أولاً
+          flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
+          cp -r /tmp/s/android android
+          
+          # 2. تشغيل سكربت بايثون لتعديل الملفات (الآن مجلد أندرويد موجود)
           python3 - << 'PYEOF'
           import os
+          import re
           import textwrap
 
-          # 1. تحديث مسار التسجيل إلى mkv
+          # تعديل مسار التسجيل إلى mkv
           path = "lib/features/channels/channels_screen.dart"
           if os.path.exists(path):
               with open(path, "r", encoding="utf-8") as f:
@@ -30,7 +37,7 @@ jobs:
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          # 2. زيادة وقت الانتظار لضمان حفظ الملف
+          # زيادة وقت الانتظار لضمان حفظ الملف
           path = "lib/core/background_recording_service.dart"
           if os.path.exists(path):
               with open(path, "r", encoding="utf-8") as f:
@@ -41,7 +48,7 @@ jobs:
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          # 3. إصلاح محرك mpv
+          # إصلاح محرك mpv
           path = "lib/core/mpv_stream_recorder.dart"
           if os.path.exists(path):
               with open(path, "r", encoding="utf-8") as f:
@@ -50,7 +57,7 @@ jobs:
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          # 4. استبدال شاشة المشغل بالكامل
+          # استبدال شاشة المشغل بالكامل
           dart_code = textwrap.dedent("""
           import 'dart:async';
           import 'dart:io';
@@ -202,7 +209,7 @@ jobs:
           with open(path, "w", encoding="utf-8") as f:
               f.write(dart_code)
 
-          # 5. تعديل ملف Gradle
+          # تعديل ملف Gradle (الآن المجلد موجود)
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
           path = kts_path if os.path.exists(kts_path) else groovy_path
@@ -236,8 +243,7 @@ jobs:
                   f.write(content)
           PYEOF
           
-          flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
-          cp -r /tmp/s/android android
+          # 3. نسخ ملفات التخصيص فوق مجلد الأندرويد
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
@@ -247,6 +253,7 @@ jobs:
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
           
+          # 4. البناء
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
