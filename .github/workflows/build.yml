@@ -17,165 +17,224 @@ jobs:
           base64 -d bundle.txt > project.zip
           unzip -o project.zip -d app
           cd app
-          
-          # 1. تعديل مسار التسجيل إلى mkv في ملف القنوات
-          sed -i 's/_$ts.ts/_$ts.mkv/g' lib/features/channels/channels_screen.dart
-          
-          # 2. استبدال ملف المشغل بالكامل ليدعم التسجيل في الخلفية
-          cat << 'EOF' > lib/features/player/player_screen.dart
-import 'dart:async';
-import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
-import 'package:path_provider/path_provider.dart';
-import '../../core/models.dart';
-import '../../core/favorites_service.dart';
-import '../../core/watch_stats_service.dart';
-import '../../core/background_recording_service.dart';
-import '../../core/recording_duration_picker.dart';
+          python3 - << 'PYEOF'
+          import os
+          import textwrap
 
-class PlayerScreen extends StatefulWidget {
-  final Channel channel;
-  const PlayerScreen({super.key, required this.channel});
+          # 1. تحديث مسار التسجيل إلى mkv
+          path = "lib/features/channels/channels_screen.dart"
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read()
+              content = content.replace("_$ts.ts", "_$ts.mkv")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
 
-  @override
-  State<PlayerScreen> createState() => _PlayerScreenState();
-}
+          # 2. زيادة وقت الانتظار لضمان حفظ الملف
+          path = "lib/core/background_recording_service.dart"
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read()
+              content = content.replace("for (int i = 0; i < 20 && !rec.isFullyStopped; i++)", "for (int i = 0; i < 50 && !rec.isFullyStopped; i++)")
+              content = content.replace("await Future.delayed(const Duration(milliseconds: 150));", "await Future.delayed(const Duration(milliseconds: 200));")
+              content = content.replace("await Future.delayed(const Duration(milliseconds: 300));", "await Future.delayed(const Duration(milliseconds: 1000));")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
 
-class _PlayerScreenState extends State<PlayerScreen> {
-  late final Player _player;
-  late final VideoController _controller;
-  
-  bool _isRecording = false;
-  Duration _recordingElapsed = Duration.zero;
-  StreamSubscription? _progressSub;
-  StreamSubscription? _stoppedSub;
+          # 3. إصلاح محرك mpv
+          path = "lib/core/mpv_stream_recorder.dart"
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  content = f.read()
+              content = content.replace("await _trySetProperty(player, 'stream-record', '');", "await _trySetProperty(player, 'stream-record', '');\n      await Future.delayed(const Duration(milliseconds: 800));")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
 
-  @override
-  void initState() {
-    super.initState();
-    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-    
-    _player = Player();
-    _controller = VideoController(_player);
-    _player.open(Media(widget.channel.streamUrl));
+          # 4. استبدال شاشة المشغل بالكامل
+          dart_code = textwrap.dedent("""
+          import 'dart:async';
+          import 'dart:io';
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:media_kit/media_kit.dart';
+          import 'package:media_kit_video/media_kit_video.dart';
+          import 'package:path_provider/path_provider.dart';
+          import '../../core/models.dart';
+          import '../../core/favorites_service.dart';
+          import '../../core/watch_stats_service.dart';
+          import '../../core/background_recording_service.dart';
+          import '../../core/recording_duration_picker.dart';
 
-    FavoritesService.instance.setLastWatched(widget.channel.id, widget.channel.name);
-    WatchStatsService.instance.recordView(widget.channel.id);
+          class PlayerScreen extends StatefulWidget {
+            final Channel channel;
+            const PlayerScreen({super.key, required this.channel});
 
-    if (BackgroundRecordingService.instance.recordingChannelId == widget.channel.id) {
-      _isRecording = true;
-      _recordingElapsed = BackgroundRecordingService.instance.recordingElapsed;
-    }
+            @override
+            State<PlayerScreen> createState() => _PlayerScreenState();
+          }
 
-    _progressSub = BackgroundRecordingService.instance.progressStream.listen((data) {
-      if (data != null && data['channelId'] == widget.channel.id && mounted) {
-        setState(() {
-          _isRecording = true;
-          _recordingElapsed = Duration(seconds: data['elapsedSeconds']);
-        });
-      }
-    });
+          class _PlayerScreenState extends State<PlayerScreen> {
+            late final Player _player;
+            late final VideoController _controller;
+            
+            bool _isRecording = false;
+            Duration _recordingElapsed = Duration.zero;
+            StreamSubscription? _progressSub;
+            StreamSubscription? _stoppedSub;
 
-    _stoppedSub = BackgroundRecordingService.instance.stoppedStream.listen((data) {
-      if (data != null && data['channelId'] == widget.channel.id && mounted) {
-        setState(() {
-          _isRecording = false;
-          _recordingElapsed = Duration.zero;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(data['success'] == true ? 'تم حفظ التسجيل بنجاح' : 'فشل حفظ التسجيل'),
-            backgroundColor: data['success'] == true ? Colors.green : Colors.red,
-          ),
-        );
-      }
-    });
-  }
+            @override
+            void initState() {
+              super.initState();
+              SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+              
+              _player = Player();
+              _controller = VideoController(_player);
+              _player.open(Media(widget.channel.streamUrl));
 
-  Future<void> _toggleRecording() async {
-    if (_isRecording) {
-      await BackgroundRecordingService.instance.stopRecording();
-    } else {
-      final chosen = await showRecordingDurationPicker(context);
-      if (chosen == -1) return;
-      
-      try {
-        final dir = await getApplicationDocumentsDirectory();
-        final safeName = widget.channel.id.replaceAll(RegExp(r'[^A-Za-z0-9_\-]'), '_');
-        final ts = DateTime.now().millisecondsSinceEpoch;
-        final outputPath = '${dir.path}/recordings/${safeName}_$ts.mkv';
+              FavoritesService.instance.setLastWatched(widget.channel.id, widget.channel.name);
+              WatchStatsService.instance.recordView(widget.channel.id);
 
-        await BackgroundRecordingService.instance.startRecording(
-          channelId: widget.channel.id,
-          channelName: widget.channel.name,
-          playlistUrl: widget.channel.streamUrl,
-          outputPath: outputPath,
-          maxDurationSeconds: chosen,
-        );
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: $e')));
-        }
-      }
-    }
-  }
+              if (BackgroundRecordingService.instance.recordingChannelId == widget.channel.id) {
+                _isRecording = true;
+                _recordingElapsed = BackgroundRecordingService.instance.recordingElapsed;
+              }
 
-  String _formatDuration(Duration d) {
-    final h = d.inHours.toString().padLeft(2, '0');
-    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return h == '00' ? '$m:$s' : '$h:$m:$s';
-  }
+              _progressSub = BackgroundRecordingService.instance.progressStream.listen((data) {
+                if (data != null && data['channelId'] == widget.channel.id && mounted) {
+                  setState(() {
+                    _isRecording = true;
+                    _recordingElapsed = Duration(seconds: data['elapsedSeconds']);
+                  });
+                }
+              });
 
-  @override
-  void dispose() {
-    _progressSub?.cancel();
-    _stoppedSub?.cancel();
-    _player.dispose();
-    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    super.dispose();
-  }
+              _stoppedSub = BackgroundRecordingService.instance.stoppedStream.listen((data) {
+                if (data != null && data['channelId'] == widget.channel.id && mounted) {
+                  setState(() {
+                    _isRecording = false;
+                    _recordingElapsed = Duration.zero;
+                  });
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(data['success'] == true ? 'تم حفظ التسجيل بنجاح' : 'فشل حفظ التسجيل'),
+                      backgroundColor: data['success'] == true ? Colors.green : Colors.red,
+                    ),
+                  );
+                }
+              });
+            }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Center(child: Video(controller: _controller)),
-          Positioned(
-            top: 16, right: 16,
-            child: IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ),
-          Positioned(
-            bottom: 16, right: 16,
-            child: FloatingActionButton.extended(
-              onPressed: _toggleRecording,
-              backgroundColor: _isRecording ? Colors.red : Colors.blueGrey,
-              icon: Icon(_isRecording ? Icons.stop : Icons.fiber_manual_record),
-              label: Text(_isRecording ? _formatDuration(_recordingElapsed) : 'تسجيل'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-EOF
-          
-          # 3. زيادة وقت الانتظار في خدمة التسجيل لضمان حفظ الملف
-          sed -i 's/for (int i = 0; i < 20 \&\& !rec.isFullyStopped; i++)/for (int i = 0; i < 50 \&\& !rec.isFullyStopped; i++)/g' lib/core/background_recording_service.dart
-          sed -i 's/await Future.delayed(const Duration(milliseconds: 150));/await Future.delayed(const Duration(milliseconds: 200));/g' lib/core/background_recording_service.dart
-          sed -i 's/await Future.delayed(const Duration(milliseconds: 300));/await Future.delayed(const Duration(milliseconds: 1000));/g' lib/core/background_recording_service.dart
-          
-          # 4. إصلاح محرك mpv لإغلاق الملف بشكل آمن
-          sed -i "s/await _trySetProperty(player, 'stream-record', '');/await _trySetProperty(player, 'stream-record', '');\n      await Future.delayed(const Duration(milliseconds: 800));/g" lib/core/mpv_stream_recorder.dart
+            Future<void> _toggleRecording() async {
+              if (_isRecording) {
+                await BackgroundRecordingService.instance.stopRecording();
+              } else {
+                final chosen = await showRecordingDurationPicker(context);
+                if (chosen == -1) return;
+                
+                try {
+                  final dir = await getApplicationDocumentsDirectory();
+                  final safeName = widget.channel.id.replaceAll(RegExp(r'[^A-Za-z0-9_\\-]'), '_');
+                  final ts = DateTime.now().millisecondsSinceEpoch;
+                  final outputPath = '\\${dir.path}/recordings/\\${safeName}_\\$ts.mkv';
+
+                  await BackgroundRecordingService.instance.startRecording(
+                    channelId: widget.channel.id,
+                    channelName: widget.channel.name,
+                    playlistUrl: widget.channel.streamUrl,
+                    outputPath: outputPath,
+                    maxDurationSeconds: chosen,
+                  );
+                } catch (e) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: \\$e')));
+                  }
+                }
+              }
+            }
+
+            String _formatDuration(Duration d) {
+              final h = d.inHours.toString().padLeft(2, '0');
+              final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+              final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+              return h == '00' ? '\\$m:\\$s' : '\\$h:\\$m:\\$s';
+            }
+
+            @override
+            void dispose() {
+              _progressSub?.cancel();
+              _stoppedSub?.cancel();
+              _player.dispose();
+              SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+              super.dispose();
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return Scaffold(
+                backgroundColor: Colors.black,
+                body: Stack(
+                  children: [
+                    Center(child: Video(controller: _controller)),
+                    Positioned(
+                      top: 16, right: 16,
+                      child: IconButton(
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 16, right: 16,
+                      child: FloatingActionButton.extended(
+                        onPressed: _toggleRecording,
+                        backgroundColor: _isRecording ? Colors.red : Colors.blueGrey,
+                        icon: Icon(_isRecording ? Icons.stop : Icons.fiber_manual_record),
+                        label: Text(_isRecording ? _formatDuration(_recordingElapsed) : 'تسجيل'),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          """)
+
+          path = "lib/features/player/player_screen.dart"
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(dart_code)
+
+          # 5. تعديل ملف Gradle
+          kts_path = "android/app/build.gradle.kts"
+          groovy_path = "android/app/build.gradle"
+          path = kts_path if os.path.exists(kts_path) else groovy_path
+          is_kts = path == kts_path
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+          if "coreLibraryDesugaring" not in content and "isCoreLibraryDesugaringEnabled" not in content and "coreLibraryDesugaringEnabled" not in content:
+              if is_kts:
+                  desugar_flag = "        isCoreLibraryDesugaringEnabled = true\\n"
+                  dep_line = '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\\n'
+              else:
+                  desugar_flag = "        coreLibraryDesugaringEnabled true\\n"
+                  dep_line = "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\\n"
+              m = re.search(r"compileOptions\\s*\\{", content)
+              if m:
+                  insert_at = m.end()
+                  content = content[:insert_at] + "\\n" + desugar_flag + content[insert_at:]
+              else:
+                  m2 = re.search(r"\\bandroid\\s*\\{", content)
+                  if m2:
+                      insert_at = m2.end()
+                      block = "\\n    compileOptions {\\n" + desugar_flag + "    }\\n"
+                      content = content[:insert_at] + block + content[insert_at:]
+              m3 = re.search(r"\\bdependencies\\s*\\{", content)
+              if m3:
+                  insert_at = m3.end()
+                  content = content[:insert_at] + "\\n" + dep_line + content[insert_at:]
+              else:
+                  content += "\\ndependencies {\\n" + dep_line + "}\\n"
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+          PYEOF
           
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
@@ -188,40 +247,6 @@ EOF
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
           
-          python3 - << 'PYEOF'
-          import re, os
-          kts_path = "android/app/build.gradle.kts"
-          groovy_path = "android/app/build.gradle"
-          path = kts_path if os.path.exists(kts_path) else groovy_path
-          is_kts = path == kts_path
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-          if "coreLibraryDesugaring" not in content and "isCoreLibraryDesugaringEnabled" not in content and "coreLibraryDesugaringEnabled" not in content:
-              if is_kts:
-                  desugar_flag = "        isCoreLibraryDesugaringEnabled = true\n"
-                  dep_line = '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n'
-              else:
-                  desugar_flag = "        coreLibraryDesugaringEnabled true\n"
-                  dep_line = "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n"
-              m = re.search(r"compileOptions\s*\{", content)
-              if m:
-                  insert_at = m.end()
-                  content = content[:insert_at] + "\n" + desugar_flag + content[insert_at:]
-              else:
-                  m2 = re.search(r"\bandroid\s*\{", content)
-                  if m2:
-                      insert_at = m2.end()
-                      block = "\n    compileOptions {\n" + desugar_flag + "    }\n"
-                      content = content[:insert_at] + block + content[insert_at:]
-              m3 = re.search(r"\bdependencies\s*\{", content)
-              if m3:
-                  insert_at = m3.end()
-                  content = content[:insert_at] + "\n" + dep_line + content[insert_at:]
-              else:
-                  content += "\ndependencies {\n" + dep_line + "}\n"
-              with open(path, "w", encoding="utf-8") as f:
-                  f.write(content)
-          PYEOF
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
