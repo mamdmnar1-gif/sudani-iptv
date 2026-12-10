@@ -12,11 +12,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Unpack and build
+      - name: Build
         run: |
-          base64 -d bundle.txt > project.zip
-          unzip -o project.zip -d app
-          cd app
+          # نسخ المشروع مباشرة من المستودع
+          cp -r sudani_iptv /tmp/app
+          cd /tmp/app
+          
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
@@ -27,17 +28,15 @@ jobs:
             mkdir -p "android/app/src/main/res/mipmap-$d"
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
+          
           python3 - << 'PYEOF'
           import re, os
-
           kts_path = "android/app/build.gradle.kts"
           groovy_path = "android/app/build.gradle"
           path = kts_path if os.path.exists(kts_path) else groovy_path
           is_kts = path == kts_path
-
           with open(path, "r", encoding="utf-8") as f:
               content = f.read()
-
           if "coreLibraryDesugaring" not in content and "isCoreLibraryDesugaringEnabled" not in content and "coreLibraryDesugaringEnabled" not in content:
               if is_kts:
                   desugar_flag = "        isCoreLibraryDesugaringEnabled = true\n"
@@ -45,7 +44,6 @@ jobs:
               else:
                   desugar_flag = "        coreLibraryDesugaringEnabled true\n"
                   dep_line = "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n"
-
               m = re.search(r"compileOptions\s*\{", content)
               if m:
                   insert_at = m.end()
@@ -56,14 +54,12 @@ jobs:
                       insert_at = m2.end()
                       block = "\n    compileOptions {\n" + desugar_flag + "    }\n"
                       content = content[:insert_at] + block + content[insert_at:]
-
               m3 = re.search(r"\bdependencies\s*\{", content)
               if m3:
                   insert_at = m3.end()
                   content = content[:insert_at] + "\n" + dep_line + content[insert_at:]
               else:
                   content += "\ndependencies {\n" + dep_line + "}\n"
-
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
           PYEOF
@@ -72,4 +68,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sudani-iptv-apk
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          path: /tmp/app/build/app/outputs/flutter-apk/app-release.apk
