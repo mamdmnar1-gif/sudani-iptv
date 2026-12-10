@@ -73,6 +73,8 @@ jobs:
           with open(rec_path, "r", encoding="utf-8") as f:
               rec = f.read()
           rec = re.sub(r"\bconst\s+(LineSplitter\s*\(\)\s*\.convert\s*\()", r"\1", rec)
+          if "LineSplitter" in rec and "import 'dart:convert';" not in rec and 'import "dart:convert";' not in rec:
+              rec = "import 'dart:convert';\n" + rec
           with open(rec_path, "w", encoding="utf-8") as f:
               f.write(rec)
           EOF
