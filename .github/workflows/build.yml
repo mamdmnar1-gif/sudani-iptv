@@ -36,7 +36,26 @@ jobs:
                   count=1,
               )
 
-          def add_replace(match):
+          needed_perms = [
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
+              "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.READ_EXTERNAL_STORAGE",
+              "android.permission.WRITE_EXTERNAL_STORAGE",
+              "android.permission.READ_MEDIA_VIDEO",
+              "android.permission.READ_MEDIA_AUDIO",
+          ]
+          for perm in needed_perms:
+              if perm not in content:
+                  content = re.sub(
+                      r"(<manifest\b[^>]*>)",
+                      r'\1\n    <uses-permission android:name="' + perm + '" />',
+                      content,
+                      count=1,
+                  )
+
+          def fix_service(match):
               block = match.group(0)
               if "BackgroundService" not in block:
                   return block
@@ -48,15 +67,23 @@ jobs:
                           block,
                           count=1,
                       )
-                  return block
-              return re.sub(
-                  r"(\s*/?>)$",
-                  r'\n            tools:replace="android:exported"\1',
-                  block,
-                  count=1,
-              )
+              else:
+                  block = re.sub(
+                      r"(\s*/?>)$",
+                      r'\n            tools:replace="android:exported"\1',
+                      block,
+                      count=1,
+                  )
+              if "android:foregroundServiceType=" not in block:
+                  block = re.sub(
+                      r"(\s*/?>)$",
+                      r'\n            android:foregroundServiceType="mediaPlayback|dataSync"\1',
+                      block,
+                      count=1,
+                  )
+              return block
 
-          content = re.sub(r"<service\b.*?</service>|<service\b.*?/>", add_replace, content, flags=re.S)
+          content = re.sub(r"<service\b.*?</service>|<service\b.*?/>", fix_service, content, flags=re.S)
 
           with open(path, "w", encoding="utf-8") as f:
               f.write(content)
