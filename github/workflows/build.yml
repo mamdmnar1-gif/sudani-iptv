@@ -1,4 +1,4 @@
-name: Build App
+name: Build
 on: workflow_dispatch
 jobs:
   build:
@@ -12,7 +12,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Prepare and Build
+      - name: Run Fixes and Build
         run: |
           base64 -d bundle.txt > project.zip
           unzip -o project.zip -d app
