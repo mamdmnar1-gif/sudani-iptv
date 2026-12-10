@@ -1,6 +1,5 @@
 name: build-apk
-on:
-  workflow_dispatch:
+on: workflow_dispatch
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -21,101 +20,53 @@ jobs:
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          python3 - << 'EOF'
-          import re
-
-          path = "android/app/src/main/AndroidManifest.xml"
-          with open(path, "r", encoding="utf-8") as f:
-              content = f.read()
-
-          if "xmlns:tools=" not in content:
-              content = re.sub(
-                  r"(<manifest\b)",
-                  r'\1 xmlns:tools="http://schemas.android.com/tools"',
-                  content,
-                  count=1,
-              )
-
-          needed_perms = [
-              "android.permission.FOREGROUND_SERVICE",
-              "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
-              "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-              "android.permission.POST_NOTIFICATIONS",
-              "android.permission.READ_EXTERNAL_STORAGE",
-              "android.permission.WRITE_EXTERNAL_STORAGE",
-              "android.permission.READ_MEDIA_VIDEO",
-              "android.permission.READ_MEDIA_AUDIO",
-          ]
-          for perm in needed_perms:
-              if perm not in content:
-                  content = re.sub(
-                      r"(<manifest\b[^>]*>)",
-                      r'\1\n    <uses-permission android:name="' + perm + '" />',
-                      content,
-                      count=1,
-                  )
-
-          def fix_service(match):
-              block = match.group(0)
-              if "BackgroundService" not in block:
-                  return block
-              if "tools:replace=" in block:
-                  if "android:exported" not in block:
-                      block = re.sub(
-                          r'(tools:replace=["\'])([^"\']*)(["\'])',
-                          r"\1\2,android:exported\3",
-                          block,
-                          count=1,
-                      )
-              else:
-                  block = re.sub(
-                      r"(\s*/?>)$",
-                      r'\n            tools:replace="android:exported"\1',
-                      block,
-                      count=1,
-                  )
-              if "android:foregroundServiceType=" not in block:
-                  block = re.sub(
-                      r"(\s*/?>)$",
-                      r'\n            android:foregroundServiceType="mediaPlayback|dataSync"\1',
-                      block,
-                      count=1,
-                  )
-              return block
-
-          content = re.sub(r"<service\b.*?</service>|<service\b.*?/>", fix_service, content, flags=re.S)
-
-          with open(path, "w", encoding="utf-8") as f:
-              f.write(content)
-
-          bg_path = "lib/core/background_recording_service.dart"
-          with open(bg_path, "r", encoding="utf-8") as f:
-              bg = f.read()
-          if "DartPluginRegistrant" in bg and "import 'dart:ui';" not in bg and 'import "dart:ui";' not in bg:
-              bg = "import 'dart:ui';\n" + bg
-          with open(bg_path, "w", encoding="utf-8") as f:
-              f.write(bg)
-
-          rec_path = "lib/core/live_ts_recorder.dart"
-          with open(rec_path, "r", encoding="utf-8") as f:
-              rec = f.read()
-          rec = re.sub(r"\bconst\s+(LineSplitter\s*\(\)\s*\.convert\s*\()", r"\1", rec)
-          if "LineSplitter" in rec and "import 'dart:convert';" not in rec and 'import "dart:convert";' not in rec:
-              rec = "import 'dart:convert';\n" + rec
-          with open(rec_path, "w", encoding="utf-8") as f:
-              f.write(rec)
-          EOF
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
           cp overrides/network_security_config.xml android/app/src/main/res/xml/
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             mkdir -p "android/app/src/main/res/mipmap-$d"
-            if [ -f "overrides/mipmaps/$d/ic_launcher.png" ]; then
-              cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
-            elif [ -f "overrides/mipmap/$d/ic_launcher.png" ]; then
-              cp "overrides/mipmap/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
-            fi
+            cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
+          python3 - << 'PYEOF'
+          import re, os
+
+          kts_path = "android/app/build.gradle.kts"
+          groovy_path = "android/app/build.gradle"
+          path = kts_path if os.path.exists(kts_path) else groovy_path
+          is_kts = path == kts_path
+
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+
+          if "coreLibraryDesugaring" not in content and "isCoreLibraryDesugaringEnabled" not in content and "coreLibraryDesugaringEnabled" not in content:
+              if is_kts:
+                  desugar_flag = "        isCoreLibraryDesugaringEnabled = true\n"
+                  dep_line = '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n'
+              else:
+                  desugar_flag = "        coreLibraryDesugaringEnabled true\n"
+                  dep_line = "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n"
+
+              m = re.search(r"compileOptions\s*\{", content)
+              if m:
+                  insert_at = m.end()
+                  content = content[:insert_at] + "\n" + desugar_flag + content[insert_at:]
+              else:
+                  m2 = re.search(r"\bandroid\s*\{", content)
+                  if m2:
+                      insert_at = m2.end()
+                      block = "\n    compileOptions {\n" + desugar_flag + "    }\n"
+                      content = content[:insert_at] + block + content[insert_at:]
+
+              m3 = re.search(r"\bdependencies\s*\{", content)
+              if m3:
+                  insert_at = m3.end()
+                  content = content[:insert_at] + "\n" + dep_line + content[insert_at:]
+              else:
+                  content += "\ndependencies {\n" + dep_line + "}\n"
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+          PYEOF
           flutter pub get
           flutter build apk --release
       - uses: actions/upload-artifact@v4
