@@ -6,7 +6,7 @@ def main():
         print("Project directory not found!")
         return
 
-    # 1. إضافة مكتبة FFmpeg ومكتبة التحديث إلى pubspec.yaml
+    # 1. إضافة المكتبات
     pubspec_path = os.path.join(app_dir, 'pubspec.yaml')
     if os.path.exists(pubspec_path):
         with open(pubspec_path, 'r', encoding='utf-8') as f: c = f.read()
@@ -41,12 +41,12 @@ class RecordingManager extends ChangeNotifier {
 """
     with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
 
-    # 3. إنشاء FFmpegRecorder مع الرؤوس الصحيحة
+    # 3. إنشاء FFmpegRecorder (تم تصحيح الاستيراد)
     ffmpeg_code = """import 'dart:async';
 import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
-import 'package:ffmpeg_kit_flutter_new/session.dart';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_session.dart'; // <-- تم إضافة هذا السطر
 
 class FFmpegRecorder {
   final String playlistUrl;
@@ -93,7 +93,7 @@ class FFmpegRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
 
-    # 4. كتابة background_recording_service بالكامل من الصفر (هذا هو الإصلاح الجذري)
+    # 4. كتابة background_recording_service بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -224,17 +224,86 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 5. تحديث player_screen
-    player_path = os.path.join(app_dir, 'lib/features/player/player_screen.dart')
-    if os.path.exists(player_path):
-        with open(player_path, 'r', encoding='utf-8') as f: c = f.read()
-        c = c.replace("import '../../core/mpv_stream_recorder.dart';", "import '../../core/ffmpeg_recorder.dart';")
-        c = c.replace("import '../../core/recording_duration_picker.dart';", "import '../../core/recording_duration_picker.dart';\nimport '../../core/recording_manager.dart';")
-        
-        c = c.replace('super.initState();', 'super.initState();\n    RecordingManager.instance.addListener(_onRecordingUpdate);')
-        c = c.replace('_startHideTimer();', '_onRecordingUpdate();\n    _startHideTimer();')
-        
-        update_func = """
+    # 5. تحديث player_screen (الكتابة من الصفر لضمان سلامة الدالة)
+    player_code = """import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path_provider/path_provider.dart';
+import '../../core/models.dart';
+import '../../core/favorites_service.dart';
+import '../../core/watch_stats_service.dart';
+import '../../core/background_recording_service.dart';
+import '../../core/recording_duration_picker.dart';
+import '../../core/recording_manager.dart';
+
+class PlayerScreen extends StatefulWidget {
+  final Channel channel;
+  const PlayerScreen({super.key, required this.channel});
+
+  @override
+  State<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends State<PlayerScreen> {
+  late final Player _player;
+  late final VideoController _controller;
+
+  bool _isRecording = false;
+  Duration _recordingElapsed = Duration.zero;
+  StreamSubscription? _progressSub;
+  StreamSubscription? _stoppedSub;
+
+  bool _showControls = true;
+  Timer? _hideControlsTimer;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  bool _isPlaying = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+
+    _player = Player();
+    _controller = VideoController(_player);
+    _player.open(Media(widget.channel.streamUrl));
+
+    _player.stream.position.listen((pos) { if (mounted) setState(() => _position = pos); });
+    _player.stream.duration.listen((dur) { if (mounted) setState(() => _duration = dur); });
+    _player.stream.playing.listen((playing) { if (mounted) setState(() => _isPlaying = playing); });
+
+    FavoritesService.instance.setLastWatched(widget.channel.id, widget.channel.name);
+    WatchStatsService.instance.recordView(widget.channel.id);
+
+    if (BackgroundRecordingService.instance.recordingChannelId == widget.channel.id) {
+      _isRecording = true;
+      _recordingElapsed = BackgroundRecordingService.instance.recordingElapsed;
+    }
+
+    _progressSub = BackgroundRecordingService.instance.progressStream.listen((data) {
+      if (data != null && data['channelId'] == widget.channel.id && mounted) {
+        setState(() { _isRecording = true; _recordingElapsed = Duration(seconds: data['elapsedSeconds']); });
+      }
+    });
+
+    _stoppedSub = BackgroundRecordingService.instance.stoppedStream.listen((data) {
+      if (data != null && data['channelId'] == widget.channel.id && mounted) {
+        setState(() { _isRecording = false; _recordingElapsed = Duration.zero; });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(data['success'] == true ? 'تم حفظ التسجيل بنجاح' : 'فشل حفظ التسجيل'),
+          backgroundColor: data['success'] == true ? Colors.green : Colors.red,
+        ));
+      }
+    });
+
+    RecordingManager.instance.addListener(_onRecordingUpdate);
+    _onRecordingUpdate();
+    _startHideTimer();
+  }
+
   void _onRecordingUpdate() {
     if (mounted) {
       setState(() {
@@ -243,10 +312,208 @@ class BackgroundRecordingService {
       });
     }
   }
+
+  void _startHideTimer() {
+    _hideControlsTimer?.cancel();
+    _hideControlsTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _isPlaying) setState(() => _showControls = false);
+    });
+  }
+
+  void _toggleControls() {
+    setState(() => _showControls = !_showControls);
+    if (_showControls) _startHideTimer();
+  }
+
+  Future<void> _showCinematicAd() async {
+    await showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1E1E2C), Color(0xFF2C1E3F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.amber.withOpacity(0.5), width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.topRight,
+                child: GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: const Icon(Icons.close, color: Colors.white54, size: 28),
+                ),
+              ),
+              const Icon(Icons.movie_creation_rounded, color: Colors.amber, size: 60),
+              const SizedBox(height: 15),
+              const Text('اصنع محتواك السينمائي!', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              const Text('يمكنك الآن تسجيل قنواتك المفضلة بجودة عالية، وإضافة التعديلات، ونشرها على وسائل التواصل الاجتماعي.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12)),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('ابدأ الإبداع الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleRecording() async {
+    if (!_isRecording) await _showCinematicAd();
+
+    if (_isRecording) {
+      await BackgroundRecordingService.instance.stopRecording();
+    } else {
+      final chosen = await showRecordingDurationPicker(context);
+      if (chosen == -1) return;
+
+      try {
+        final dir = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+        final outDir = Directory('${dir.path}/ShahidPlus');
+        if (!await outDir.exists()) await outDir.create(recursive: true);
+
+        final safeName = widget.channel.id.replaceAll(RegExp(r'[^A-Za-z0-9_\\-]'), '_');
+        final ts = DateTime.now().millisecondsSinceEpoch;
+        final outputPath = '${outDir.path}/${safeName}_$ts.mkv';
+
+        await BackgroundRecordingService.instance.startRecording(
+          channelId: widget.channel.id,
+          channelName: widget.channel.name,
+          playlistUrl: widget.channel.streamUrl,
+          outputPath: outputPath,
+          maxDurationSeconds: chosen,
+        );
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: $e')));
+      }
+    }
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
+  }
+
+  @override
+  void dispose() {
+    _hideControlsTimer?.cancel();
+    _progressSub?.cancel();
+    _stoppedSub?.cancel();
+    RecordingManager.instance.removeListener(_onRecordingUpdate);
+    _player.dispose();
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        onTap: _toggleControls,
+        child: Stack(
+          children: [
+            Center(child: Video(controller: _controller)),
+            
+            if (_showControls)
+              Positioned(
+                top: 0, left: 0, right: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.black87, Colors.transparent], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Row(
+                      children: [
+                        IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(widget.channel.name, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
+                        if (_isRecording)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(color: Colors.red.withOpacity(0.8), borderRadius: BorderRadius.circular(15)),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.fiber_manual_record, color: Colors.white, size: 14),
+                                const SizedBox(width: 5),
+                                Text(_fmt(_recordingElapsed), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            if (_showControls)
+              Positioned(
+                bottom: 0, left: 0, right: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, Colors.black87], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            Text(_fmt(_duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          ],
+                        ),
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                          ),
+                          child: Slider(
+                            value: _position.inSeconds.toDouble(),
+                            min: 0,
+                            max: _duration.inSeconds.toDouble() > 0 ? _duration.inSeconds.toDouble() : 1,
+                            onChanged: (val) => _player.seek(Duration(seconds: val.toInt())),
+                            activeColor: Colors.amber,
+                            inactiveColor: Colors.white30,
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton(icon: const Icon(Icons.volume_up, color: Colors.white), onPressed: () {}),
+                            IconButton(
+                              iconSize: 50,
+                              icon: Icon(_isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled, color: Colors.white),
+                              onPressed: () => _player.playOrPause(),
+                            ),
+                            IconButton(
+                              icon: Icon(_isRecording ? Icons.stop_circle : Icons.fiber_manual_record, color: _isRecording ? Colors.red : Colors.white, size: 30),
+                              onPressed: _toggleRecording,
+                            ),
+                            IconButton(icon: const Icon(Icons.fullscreen, color: Colors.white), onPressed: () {}),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 """
-        c = c.replace('  void _startHideTimer() {', update_func + '\n  void _startHideTimer() {')
-        c = c.replace('super.dispose();', 'RecordingManager.instance.removeListener(_onRecordingUpdate);\n    super.dispose();')
-        with open(player_path, 'w', encoding='utf-8') as f: f.write(c)
+    with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
     # 6. إضافة كود التحديث التلقائي في SplashScreen
     splash_path = os.path.join(app_dir, 'lib/features/splash/splash_screen.dart')
