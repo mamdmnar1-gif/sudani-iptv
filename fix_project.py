@@ -307,7 +307,7 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 7. شاشة البداية (مع التعديل التجريبي)
+    # 7. شاشة البداية (مع التعديل التجريبي + اسم الملف الصحيح)
     splash_code = """import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -353,7 +353,12 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final comparator = VersionComparator();
     try {
       final supportedAbis = await updater.getSupportedAbis();
-      final release = await apiService.getLatestGithubAPKRelease(ownerGithub: 'mamdmarnar1-gif', repositoryGithub: 'sudani-iptv', apkKeyName: '', supportedAbis: supportedAbis);
+      final release = await apiService.getLatestGithubAPKRelease(
+        ownerGithub: 'mamdmarnar1-gif', 
+        repositoryGithub: 'sudani-iptv', 
+        apkKeyName: 'app-release.apk', // <-- تم تعديل هذا السطر
+        supportedAbis: supportedAbis
+      );
       if (release != null) {
         final currentVersion = await updater.getCurrentAppVersion();
         if (comparator.isNewerVersion(release.version, currentVersion) && mounted) {
@@ -492,7 +497,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             ),
             const SizedBox(height: 60),
             
-            // التعديل التجريبي: تغيير اللون إلى الأخضر
             const SizedBox(
               width: 24,
               height: 24,
