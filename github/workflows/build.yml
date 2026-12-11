@@ -14,7 +14,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          
       - name: Prepare and Build
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.internal.repository.max.retries=10 -Dorg.gradle.internal.repository.initial.backoff=5000"
         run: |
           base64 -d bundle.txt > project.zip
           unzip -o project.zip -d app
@@ -23,15 +26,21 @@ jobs:
           cp -r /tmp/s/android android
           cd ..
           
-          # 1. تشغيل سكربت الإصلاح (الذي يحتوي على FFmpeg والمدير الجديد)
           python3 fix_project.py
           
           cd app
           
-          # 2. تحديث رقم الإصدار تلقائياً ليعمل التحديث التلقائي
           sed -i "s/version: .*/version: 1.0.${{ github.run_number }}+${{ github.run_number }}/" pubspec.yaml
           
-          # 3. تطبيق ملفات التخصيص (المانيفست والأيقونات)
+          # توجيه Gradle لاستخدام مرآة Google لتجنب خطأ 429
+          if [ -f "android/settings.gradle.kts" ]; then
+            sed -i 's|google()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' android/settings.gradle.kts
+            sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' android/settings.gradle.kts
+          elif [ -f "android/settings.gradle" ]; then
+            sed -i 's|google()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' android/settings.gradle
+            sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' android/settings.gradle
+          fi
+          
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
@@ -41,7 +50,6 @@ jobs:
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
           
-          # 4. جلب الحزم وبناء التطبيق
           flutter pub get
           flutter build apk --release
       
