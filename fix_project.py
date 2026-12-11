@@ -6,15 +6,25 @@ def main():
         print("Project directory not found!")
         return
 
-    # 1. تعديل مسار الحفظ إلى مجلد عام في الهاتف (ShahidPlus)
+    # 1. إضافة الحزمة إلى pubspec.yaml (ميزة التحديث التلقائي)
+    pubspec_path = os.path.join(app_dir, 'pubspec.yaml')
+    if os.path.exists(pubspec_path):
+        with open(pubspec_path, 'r', encoding='utf-8') as f: c = f.read()
+        if 'github_release_apk_updater' not in c:
+            c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  github_release_apk_updater: ^1.0.6')
+            with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 2. تعديل مسار الحفظ وإضافة import (في channels_screen)
     path = os.path.join(app_dir, 'lib/features/channels/channels_screen.dart')
     if os.path.exists(path):
         with open(path, 'r', encoding='utf-8') as f: c = f.read()
+        if "import 'dart:io';" not in c:
+            c = "import 'dart:io';\n" + c
         c = c.replace("final dir = await getApplicationDocumentsDirectory();", "final dir = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();\n      final outDir = Directory('${dir.path}/ShahidPlus');\n      if (!await outDir.exists()) await outDir.create(recursive: true);")
         c = c.replace("final outputPath = '${dir.path}/recordings/${safeName}_$ts.mkv';", "final outputPath = '${outDir.path}/${safeName}_$ts.mkv';")
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إنشاء ملف mpv_stream_recorder.dart
+    # 3. إنشاء ملف mpv_stream_recorder.dart
     mpv_code = """import 'dart:async';
 import 'dart:io';
 import 'package:media_kit/media_kit.dart';
@@ -83,7 +93,7 @@ class MpvStreamRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/mpv_stream_recorder.dart'), 'w', encoding='utf-8') as f: f.write(mpv_code)
 
-    # 3. كتابة background_recording_service بالكامل
+    # 4. كتابة background_recording_service بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,7 +221,7 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 4. مشغل الفيديو الاحترافي الجديد
+    # 5. مشغل الفيديو الاحترافي الجديد
     player_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -324,21 +334,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
               const Icon(Icons.movie_creation_rounded, color: Colors.amber, size: 60),
               const SizedBox(height: 15),
-              const Text('اصنع محتواك السينمائي!', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'Cairo')),
+              const Text('اصنع محتواك السينمائي!', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
-              const Text(
-                'يمكنك الآن تسجيل قنواتك المفضلة بجودة عالية، وإضافة التعديلات، ونشرها على وسائل التواصل الاجتماعي كأنها محتوى احترافي.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
-              ),
+              const Text('يمكنك الآن تسجيل قنواتك المفضلة بجودة عالية، وإضافة التعديلات، ونشرها على وسائل التواصل الاجتماعي.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
               const SizedBox(height: 20),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.amber,
-                  foregroundColor: Colors.black,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12),
-                ),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12)),
                 onPressed: () => Navigator.pop(context),
                 child: const Text('ابدأ الإبداع الآن', style: TextStyle(fontWeight: FontWeight.bold)),
               )
@@ -350,7 +351,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   Future<void> _toggleRecording() async {
-    if (!_isRecording) await _showCinematicAd(); // إظهار الإعلان قبل التسجيل
+    if (!_isRecording) await _showCinematicAd();
 
     if (_isRecording) {
       await BackgroundRecordingService.instance.stopRecording();
@@ -498,12 +499,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
 """
     with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
-    # 5. تعديل شاشة التسجيلات لإضافة الإعلان عند الدخول
+    # 6. تعديل شاشة التسجيلات لإضافة الإعلان (تم إصلاح خطأ initState)
     rec_path = os.path.join(app_dir, 'lib/features/recordings/recordings_screen.dart')
     if os.path.exists(rec_path):
         with open(rec_path, 'r', encoding='utf-8') as f: c = f.read()
         if 'showCinematicAd' not in c:
-            c = c.replace("class _RecordingsScreenState extends State<RecordingsScreen> {", """class _RecordingsScreenState extends State<RecordingsScreen> {
+            ad_func = """
   void _showCinematicAd() {
     showDialog(
       context: context,
@@ -537,17 +538,111 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
     );
   }
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    Future.delayed(const Duration(milliseconds: 500), () { if (mounted) _showCinematicAd(); });
-  }
-""")
+"""
+            # إضافة الدالة قبل initState
+            c = c.replace('  @override\n  void initState() {', ad_func + '\n  @override\n  void initState() {')
+            # إضافة استدعاء الإعلان داخل initState الموجودة
+            c = c.replace('super.initState();\n    _load();', 'super.initState();\n    _load();\n    Future.delayed(const Duration(milliseconds: 500), () { if (mounted) _showCinematicAd(); });')
             with open(rec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 6. إصلاح Gradle
+    # 7. إضافة كود التحديث التلقائي في SplashScreen
+    splash_path = os.path.join(app_dir, 'lib/features/splash/splash_screen.dart')
+    if os.path.exists(splash_path):
+        with open(splash_path, 'r', encoding='utf-8') as f: c = f.read()
+        
+        imports = "import 'package:github_release_apk_updater/github_release_apk_updater.dart';\nimport 'package:github_release_apk_updater/src/github_api_service.dart';\nimport 'package:github_release_apk_updater/src/apk_downloader_service.dart';\nimport 'package:github_release_apk_updater/src/version_comparator.dart';\n"
+        if 'github_release_apk_updater' not in c:
+            c = imports + c
+
+        update_logic = """
+  Future<void> _checkForUpdates() async {
+    final updater = GithubReleaseApkUpdater();
+    final apiService = GithubApiService();
+    final downloader = ApkDownloaderService();
+    final comparator = VersionComparator();
+
+    try {
+      final supportedAbis = await updater.getSupportedAbis();
+      final release = await apiService.getLatestGithubAPKRelease(
+        ownerGithub: 'mamdmarnar1-gif',
+        repositoryGithub: 'sudani-iptv',
+        apkKeyName: '', 
+        supportedAbis: supportedAbis,
+      );
+
+      if (release != null) {
+        final currentVersion = await updater.getCurrentAppVersion();
+        final isNewer = comparator.isNewerVersion(release.version, currentVersion);
+
+        if (isNewer && mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+              title: const Text('تحديث متوفر!'),
+              content: Text('الإصدار الجديد ${release.version} متاح الآن. هل تريد التحديث؟'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('لاحقاً')),
+                ElevatedButton(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    await downloader.downloadAndInstallApk(release, (received, total) {});
+                  },
+                  child: const Text('تحديث الآن'),
+                ),
+              ],
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      print('Update check failed: $e');
+    }
+  }
+"""
+        if 'Future<void> _checkForUpdates()' not in c:
+            if 'void initState()' in c:
+                c = c.replace('super.initState();', 'super.initState();\n    _checkForUpdates();')
+                # إضافة الدالة قبل آخر قوس
+                last_brace_index = c.rfind('}')
+                c = c[:last_brace_index] + update_logic + c[last_brace_index:]
+
+        with open(splash_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 8. إضافة FileProvider إلى AndroidManifest.xml
+    manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
+    if os.path.exists(manifest_path):
+        with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
+        if 'FileProvider' not in c:
+            provider_xml = """
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+"""
+            c = c.replace('</application>', provider_xml + '    </application>')
+            with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 9. إنشاء ملف file_paths.xml
+    xml_dir = os.path.join(app_dir, 'android/app/src/main/res/xml')
+    os.makedirs(xml_dir, exist_ok=True)
+    file_paths_content = """<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="external_files" path="." />
+    <cache-path name="cache" path="." />
+    <files-path name="files" path="." />
+    <external-files-path name="external_files" path="." />
+</paths>
+"""
+    with open(os.path.join(xml_dir, 'file_paths.xml'), 'w', encoding='utf-8') as f:
+        f.write(file_paths_content)
+
+    # 10. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
