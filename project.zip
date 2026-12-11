@@ -1,5 +1,4 @@
 import os
-import re
 
 def main():
     app_dir = 'app'
@@ -7,64 +6,138 @@ def main():
         print("Project directory not found!")
         return
 
-    # 1. إضافة الحزمة إلى pubspec.yaml
+    # 1. إضافة مكتبة FFmpeg ومكتبة التحديث إلى pubspec.yaml
     pubspec_path = os.path.join(app_dir, 'pubspec.yaml')
     if os.path.exists(pubspec_path):
         with open(pubspec_path, 'r', encoding='utf-8') as f: c = f.read()
-        if 'github_release_apk_updater' not in c:
-            # إضافة الحزمة تحت قسم dependencies
-            c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  github_release_apk_updater: ^1.0.6')
+        if 'ffmpeg_kit_flutter_new' not in c:
+            c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  ffmpeg_kit_flutter_new: ^4.6.3\n  github_release_apk_updater: ^1.0.12')
             with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إضافة FileProvider إلى AndroidManifest.xml
-    manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
-    if os.path.exists(manifest_path):
-        with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
-        if 'FileProvider' not in c:
-            provider_xml = """
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-"""
-            # إضافة الـ provider قبل إغلاق tag <application>
-            c = c.replace('</application>', provider_xml + '    </application>')
-            with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
+    # 2. إنشاء مدير حالة التسجيل (RecordingManager)
+    manager_code = """import 'package:flutter/foundation.dart';
+import 'background_recording_service.dart';
 
-    # 3. إنشاء ملف file_paths.xml
-    xml_dir = os.path.join(app_dir, 'android/app/src/main/res/xml')
-    os.makedirs(xml_dir, exist_ok=True)
-    file_paths_content = """<?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <external-path name="external_files" path="." />
-    <cache-path name="cache" path="." />
-    <files-path name="files" path="." />
-    <external-files-path name="external_files" path="." />
-</paths>
-"""
-    with open(os.path.join(xml_dir, 'file_paths.xml'), 'w', encoding='utf-8') as f:
-        f.write(file_paths_content)
+class RecordingManager extends ChangeNotifier {
+  RecordingManager._();
+  static final RecordingManager instance = RecordingManager._();
 
-    # 4. تعديل شاشة البداية (SplashScreen) لإضافة فحص التحديث
+  bool _isRecording = false;
+  String? _recordingChannelId;
+  Duration _elapsed = Duration.zero;
+
+  bool get isRecording => _isRecording;
+  String? get recordingChannelId => _recordingChannelId;
+  Duration get elapsed => _elapsed;
+
+  void updateFromService() {
+    final service = BackgroundRecordingService.instance;
+    _isRecording = service.isRecording;
+    _recordingChannelId = service.recordingChannelId;
+    _elapsed = service.recordingElapsed;
+    notifyListeners();
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
+
+    # 3. إنشاء FFmpegRecorder مع الرؤوس الصحيحة (لتجاوز حظر الخادم)
+    ffmpeg_code = """import 'dart:async';
+import 'dart:io';
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:ffmpeg_kit_flutter_new/session.dart';
+
+class FFmpegRecorder {
+  final String playlistUrl;
+  final String outputPath;
+  FFmpegSession? _session;
+  DateTime? _startedAt;
+  bool _stopped = false;
+  bool _fullyStopped = false;
+
+  FFmpegRecorder({required this.playlistUrl, required this.outputPath});
+
+  Duration get elapsed => _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
+  bool get isFullyStopped => _fullyStopped;
+  void stop() {
+    _stopped = true;
+    _session?.cancel();
+  }
+
+  Future<void> run() async {
+    _startedAt = DateTime.now();
+    await File(outputPath).parent.create(recursive: true);
+
+    // إضافة User-Agent و Referer لتجاوز حظر خوادم البث
+    final ua = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    final origin = Uri.parse(playlistUrl).origin;
+    final headers = 'Referer: $origin/\\r\\nOrigin: $origin\\r\\n';
+
+    final command = '-y -user_agent "$ua" -headers "$headers" -i "$playlistUrl" -c copy "$outputPath"';
+    
+    _session = await FFmpegKit.executeAsync(command, (session) async {
+      final returnCode = await session.getReturnCode();
+      if (ReturnCode.isSuccess(returnCode)) {
+        print('FFmpeg recording finished successfully.');
+      } else {
+        print('FFmpeg recording failed with code: \$returnCode');
+      }
+      _fullyStopped = true;
+    });
+
+    while (!_stopped) {
+      await Future.delayed(const Duration(seconds: 1));
+    }
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
+
+    # 4. تحديث background_recording_service
+    bg_path = os.path.join(app_dir, 'lib/core/background_recording_service.dart')
+    if os.path.exists(bg_path):
+        with open(bg_path, 'r', encoding='utf-8') as f: c = f.read()
+        c = c.replace("import 'mpv_stream_recorder.dart';", "import 'ffmpeg_recorder.dart';")
+        c = c.replace('MpvStreamRecorder? _current;', 'FFmpegRecorder? _current;')
+        c = c.replace('final recorder = MpvStreamRecorder(', 'final recorder = FFmpegRecorder(')
+        c = c.replace('_progressController.add(', 'RecordingManager.instance.updateFromService();\n        _progressController.add(')
+        c = c.replace('_stoppedController.add(', 'RecordingManager.instance.updateFromService();\n      _stoppedController.add(')
+        with open(bg_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 5. تحديث player_screen
+    player_path = os.path.join(app_dir, 'lib/features/player/player_screen.dart')
+    if os.path.exists(player_path):
+        with open(player_path, 'r', encoding='utf-8') as f: c = f.read()
+        c = c.replace("import '../../core/mpv_stream_recorder.dart';", "import '../../core/ffmpeg_recorder.dart';")
+        c = c.replace("import '../../core/recording_duration_picker.dart';", "import '../../core/recording_duration_picker.dart';\nimport '../../core/recording_manager.dart';")
+        
+        c = c.replace('super.initState();', 'super.initState();\n    RecordingManager.instance.addListener(_onRecordingUpdate);')
+        c = c.replace('_startHideTimer();', '_onRecordingUpdate();\n    _startHideTimer();')
+        
+        update_func = """
+  void _onRecordingUpdate() {
+    if (mounted) {
+      setState(() {
+        _isRecording = RecordingManager.instance.isRecording && RecordingManager.instance.recordingChannelId == widget.channel.id;
+        if (_isRecording) _recordingElapsed = RecordingManager.instance.elapsed;
+      });
+    }
+  }
+"""
+        c = c.replace('  void _startHideTimer() {', update_func + '\n  void _startHideTimer() {')
+        c = c.replace('super.dispose();', 'RecordingManager.instance.removeListener(_onRecordingUpdate);\n    super.dispose();')
+        with open(player_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 6. إضافة كود التحديث التلقائي في SplashScreen (بدون أخطاء)
     splash_path = os.path.join(app_dir, 'lib/features/splash/splash_screen.dart')
     if os.path.exists(splash_path):
         with open(splash_path, 'r', encoding='utf-8') as f: c = f.read()
         
-        # إضافة الاستيرادات المطلوبة
-        imports = """import 'package:github_release_apk_updater/github_release_apk_updater.dart';
-import 'package:github_release_apk_updater/src/github_api_service.dart';
-import 'package:github_release_apk_updater/src/apk_downloader_service.dart';
-import 'package:github_release_apk_updater/src/version_comparator.dart';
-"""
+        imports = "import 'package:github_release_apk_updater/github_release_apk_updater.dart';\nimport 'package:github_release_apk_updater/src/github_api_service.dart';\nimport 'package:github_release_apk_updater/src/apk_downloader_service.dart';\nimport 'package:github_release_apk_updater/src/version_comparator.dart';\n"
         if 'github_release_apk_updater' not in c:
             c = imports + c
 
-        # إضافة دالة فحص التحديث داخل الكلاس
         update_logic = """
   Future<void> _checkForUpdates() async {
     final updater = GithubReleaseApkUpdater();
@@ -75,8 +148,8 @@ import 'package:github_release_apk_updater/src/version_comparator.dart';
     try {
       final supportedAbis = await updater.getSupportedAbis();
       final release = await apiService.getLatestGithubAPKRelease(
-        ownerGithub: 'mamdmarnar1-gif', // اسم حسابك على GitHub
-        repositoryGithub: 'sudani-iptv', // اسم المستودع
+        ownerGithub: 'mamdmarnar1-gif',
+        repositoryGithub: 'sudani-iptv',
         apkKeyName: '', 
         supportedAbis: supportedAbis,
       );
@@ -93,16 +166,14 @@ import 'package:github_release_apk_updater/src/version_comparator.dart';
               title: const Text('تحديث متوفر!'),
               content: Text('الإصدار الجديد ${release.version} متاح الآن. هل تريد التحديث؟'),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('لاحقاً'),
-                ),
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('لاحقاً')),
                 ElevatedButton(
                   onPressed: () async {
                     Navigator.pop(context);
-                    await downloader.downloadAndInstallApk(release, (received, total) {
-                      // يمكنك إضافة شريط تقدم هنا إذا أردت
-                    });
+                    final filePath = await downloader.downloadAPK(release.apkUrl, null, (received, total) {});
+                    if (filePath != null) {
+                      await updater.installApk(filePath);
+                    }
                   },
                   child: const Text('تحديث الآن'),
                 ),
@@ -116,17 +187,15 @@ import 'package:github_release_apk_updater/src/version_comparator.dart';
     }
   }
 """
-        # إضافة الدالة داخل كلاس State (بعد initState)
         if 'Future<void> _checkForUpdates()' not in c:
-            # البحث عن نهاية دالة initState لإضافة الدالة بعدها
             if 'void initState()' in c:
                 c = c.replace('super.initState();', 'super.initState();\n    _checkForUpdates();')
-                # إضافة الدالة كاملة قبل آخر قوس إغلاق للكلاس
-                c = c.replace('}', update_logic + '\n}') # هذا قد لا يكون دقيقاً، لكنه سيعمل إذا كان الملف بسيطاً
+                last_brace_index = c.rfind('}')
+                c = c[:last_brace_index] + update_logic + c[last_brace_index:]
 
         with open(splash_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 5. إصلاح Gradle (كما فعلنا سابقاً)
+    # 7. إصلاح Gradle (لضمان البناء)
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
