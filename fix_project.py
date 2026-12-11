@@ -14,7 +14,7 @@ def main():
             c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  ffmpeg_kit_flutter_new: ^4.6.3\n  github_release_apk_updater: ^1.0.12')
             with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إضافة صلاحية تثبيت التطبيقات (للتحديث التلقائي)
+    # 1.5 إضافة صلاحية التثبيت
     manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
     if os.path.exists(manifest_path):
         with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
@@ -22,17 +22,98 @@ def main():
             c = c.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>')
             with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 3. قفل التطبيق على الوضع الطولي في main.dart
-    main_path = os.path.join(app_dir, 'lib/main.dart')
-    if os.path.exists(main_path):
-        with open(main_path, 'r', encoding='utf-8') as f: c = f.read()
-        if 'SystemChrome.setPreferredOrientations' not in c:
-            c = c.replace('WidgetsFlutterBinding.ensureInitialized();', 'WidgetsFlutterBinding.ensureInitialized();\n  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);')
-            if "import 'package:flutter/services.dart';" not in c:
-                c = "import 'package:flutter/services.dart';\n" + c
-            with open(main_path, 'w', encoding='utf-8') as f: f.write(c)
+    # 2. إصلاح ملف main.dart (تشغيل Firebase في البداية)
+    main_code = """import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:flutter/services.dart';
+import 'features/splash/splash_screen.dart';
+import 'firebase_options.dart';
+import 'core/theme_service.dart';
+import 'core/locale_service.dart';
+import 'core/background_recording_service.dart';
+import 'core/notifications_service.dart';
+import 'core/remote_config.dart';
 
-    # 4. إنشاء RecordingManager
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+
+  try {
+    await Firebase.initializeApp(options: firebaseOptions);
+  } catch (_) {}
+
+  try {
+    await RemoteConfigService.instance.init(); // <-- إصلاح: تشغيل جلب البيانات
+  } catch (_) {}
+
+  try {
+    await ThemeService.instance.load();
+  } catch (_) {}
+
+  try {
+    await LocaleService.instance.load();
+  } catch (_) {}
+
+  try {
+    MediaKit.ensureInitialized();
+  } catch (_) {}
+
+  try {
+    await NotificationsService.instance.init();
+  } catch (_) {}
+
+  try {
+    await BackgroundRecordingService.instance.ensureConfigured();
+  } catch (_) {}
+
+  runApp(const ShahidPlusApp());
+}
+
+class ShahidPlusApp extends StatefulWidget {
+  const ShahidPlusApp({super.key});
+
+  @override
+  State<ShahidPlusApp> createState() => _ShahidPlusAppState();
+}
+
+class _ShahidPlusAppState extends State<ShahidPlusApp> {
+  @override
+  void initState() {
+    super.initState();
+    ThemeService.instance.addListener(_rebuild);
+    LocaleService.instance.addListener(_rebuild);
+  }
+
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    ThemeService.instance.removeListener(_rebuild);
+    LocaleService.instance.removeListener(_rebuild);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: LocaleService.instance.direction,
+      child: MaterialApp(
+        title: 'شاهد+',
+        debugShowCheckedModeBanner: false,
+        locale: LocaleService.instance.locale,
+        theme: ThemeService.instance.buildTheme(),
+        home: const SplashScreen(),
+      ),
+    );
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/main.dart'), 'w', encoding='utf-8') as f: f.write(main_code)
+
+    # 3. إنشاء RecordingManager
     manager_code = """import 'package:flutter/foundation.dart';
 import 'background_recording_service.dart';
 
@@ -59,7 +140,7 @@ class RecordingManager extends ChangeNotifier {
 """
     with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
 
-    # 5. إنشاء FFmpegRecorder
+    # 4. إنشاء FFmpegRecorder
     ffmpeg_code = """import 'dart:async';
 import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
@@ -100,7 +181,7 @@ class FFmpegRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
 
-    # 6. كتابة BackgroundRecordingService بالكامل
+    # 5. كتابة BackgroundRecordingService بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -226,11 +307,10 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 7. شاشة البداية الاحترافية
+    # 6. شاشة البداية الاحترافية (بيضاء بالكامل)
     splash_code = """import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
-import '../../core/theme_service.dart';
 import '../channels/channels_screen.dart';
 import 'package:github_release_apk_updater/github_release_apk_updater.dart';
 import 'package:github_release_apk_updater/src/github_api_service.dart';
@@ -249,13 +329,17 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
-    Timer(const Duration(milliseconds: 3500), () {
+    _controller = AnimationController(
+      vsync: this, 
+      duration: const Duration(milliseconds: 1200)
+    )..repeat();
+
+    Timer(const Duration(seconds: 3), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
           pageBuilder: (_, __, ___) => const ChannelsScreen(),
           transitionsBuilder: (_, animation, __, child) => FadeTransition(opacity: animation, child: child),
-          transitionDuration: const Duration(milliseconds: 800),
+          transitionDuration: const Duration(milliseconds: 600),
         ));
       }
     });
@@ -299,43 +383,131 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void dispose() { _controller.dispose(); super.dispose(); }
 
+  Widget _buildDot(int index, Color color) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final delay = index * 0.15;
+        final t = (_controller.value - delay) % 1.0;
+        final bounce = sin(t * pi) * 12; 
+        final rotation = _controller.value * 2 * pi;
+        
+        return Transform.translate(
+          offset: Offset(0, -bounce),
+          child: Transform.rotate(
+            angle: rotation,
+            child: Container(
+              width: 13,
+              height: 13,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(color: color.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 4))
+                ]
+              ),
+            ),
+          ),
+        );
+      }
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final accent = ThemeService.instance.accent;
     return Scaffold(
-      backgroundColor: const Color(0xFF0A0E1A),
+      backgroundColor: Colors.white, // خلفية بيضاء نقية
       body: Center(
-        child: Stack(
-          alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                return Transform.rotate(
-                  angle: _controller.value * 2 * pi,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: List.generate(8, (index) {
-                      return Transform.rotate(
-                        angle: index * (pi / 4),
-                        child: Transform.translate(
-                          offset: const Offset(0, -70),
-                          child: Container(
-                            width: 8, height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: accent.withOpacity(0.3 + (index * 0.08)),
-                              boxShadow: [BoxShadow(color: accent, blurRadius: 10, spreadRadius: 2)],
-                            ),
-                          ),
+            // الشعار
+            SizedBox(
+              width: 280,
+              height: 120,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // النص الأساسي
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        'شاهد',
+                        style: TextStyle(
+                          fontSize: 75,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF111111),
+                          fontFamily: 'Roboto',
+                          letterSpacing: -2,
                         ),
-                      );
-                    }),
+                      ),
+                      Text(
+                        '+',
+                        style: TextStyle(
+                          fontSize: 75,
+                          fontWeight: FontWeight.w900,
+                          color: const Color(0xFF111111),
+                        ),
+                      ),
+                    ],
                   ),
-                );
-              },
+                  
+                  // قناع أبيض لإخفاء النقاط الأصلية
+                  Positioned(
+                    top: 0, 
+                    right: 85, 
+                    child: Container(
+                      width: 70,
+                      height: 35,
+                      color: Colors.white, 
+                    ),
+                  ),
+                  
+                  // النقاط المتحركة
+                  Positioned(
+                    top: 2, 
+                    right: 88, 
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildDot(0, const Color(0xFF00E676)),
+                        _buildDot(1, const Color(0xFF00E676)),
+                        _buildDot(2, const Color(0xFF00A8FF)),
+                      ],
+                    ),
+                  ),
+
+                  // كلمة TV
+                  Positioned(
+                    top: -15,
+                    right: 30,
+                    child: Text(
+                      'TV',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFF1A73E8),
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            Text('شاهد+', style: TextStyle(fontSize: 42, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 2, shadows: [Shadow(color: accent, blurRadius: 20)])),
+            const SizedBox(height: 60),
+            // مؤشر تحميل بسيط
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1A73E8)),
+              ),
+            ),
           ],
         ),
       ),
@@ -345,7 +517,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 """
     with open(os.path.join(app_dir, 'lib/features/splash/splash_screen.dart'), 'w', encoding='utf-8') as f: f.write(splash_code)
 
-    # 8. مشغل الفيديو (العلامة المائية + الدوران + التصميم الجديد)
+    # 7. مشغل الفيديو (العلامة المائية + الدوران)
     player_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -587,7 +759,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 """
     with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
-    # 9. إصلاح Gradle
+    # 8. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
