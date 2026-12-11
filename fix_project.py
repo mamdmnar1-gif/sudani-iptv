@@ -6,14 +6,106 @@ def main():
         print("Project directory not found!")
         return
 
-    # 1. تعديل مسار التسجيل إلى mkv في channels_screen
+    # 1. تعديل مسار التسجيل إلى mkv
     path = os.path.join(app_dir, 'lib/features/channels/channels_screen.dart')
     if os.path.exists(path):
         with open(path, 'r', encoding='utf-8') as f: c = f.read()
         c = c.replace('_$ts.ts', '_$ts.mkv')
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. كتابة ملف background_recording_service بالكامل من الصفر لضمان عدم وجود أخطاء
+    # 2. إنشاء ملف mpv_stream_recorder.dart (لأنه كان مفقوداً)
+    mpv_code = """import 'dart:async';
+import 'dart:io';
+import 'package:media_kit/media_kit.dart';
+
+class MpvStreamRecorder {
+  final String playlistUrl;
+  final String outputPath;
+
+  Player? _player;
+  DateTime? _startedAt;
+  bool _stopped = false;
+  bool _fullyStopped = false;
+
+  MpvStreamRecorder({required this.playlistUrl, required this.outputPath});
+
+  Duration get elapsed =>
+      _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
+
+  bool get isFullyStopped => _fullyStopped;
+
+  void stop() => _stopped = true;
+
+  Future<void> _trySetProperty(Player player, String name, String value) async {
+    try {
+      final dynamic p = player;
+      final dynamic platform = p.platform;
+      if (platform != null) {
+        await platform.setProperty(name, value);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> run() async {
+    _startedAt = DateTime.now();
+    await File(outputPath).parent.create(recursive: true);
+
+    final player = Player();
+    _player = player;
+
+    try {
+      try {
+        await player.setVolume(0);
+      } catch (_) {}
+
+      await _trySetProperty(player, 'stream-record', outputPath);
+
+      await player.open(Media(playlistUrl), play: true);
+
+      int lastSize = 0;
+      int stalledTicks = 0;
+      const stallLimitTicks = 25;
+
+      while (!_stopped) {
+        await Future.delayed(const Duration(seconds: 1));
+        if (_stopped) break;
+
+        try {
+          final f = File(outputPath);
+          final size = await f.exists() ? await f.length() : 0;
+          if (size <= lastSize) {
+            stalledTicks++;
+          } else {
+            stalledTicks = 0;
+          }
+          lastSize = size;
+
+          if (stalledTicks >= stallLimitTicks) {
+            stalledTicks = 0;
+            try {
+              await player.open(Media(playlistUrl), play: true);
+            } catch (_) {}
+          }
+        } catch (_) {}
+      }
+    } finally {
+      await _trySetProperty(player, 'stream-record', '');
+      await Future.delayed(const Duration(milliseconds: 800));
+      try {
+        await player.stop();
+      } catch (_) {}
+      try {
+        player.dispose();
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 800));
+      _fullyStopped = true;
+    }
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/core/mpv_stream_recorder.dart'), 'w', encoding='utf-8') as f: f.write(mpv_code)
+
+    # 3. كتابة ملف background_recording_service بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -174,13 +266,6 @@ class BackgroundRecordingService {
 }
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
-
-    # 3. إصلاح محرك mpv
-    path = os.path.join(app_dir, 'lib/core/mpv_stream_recorder.dart')
-    if os.path.exists(path):
-        with open(path, 'r', encoding='utf-8') as f: c = f.read()
-        c = c.replace("await _trySetProperty(player, 'stream-record', '');", "await _trySetProperty(player, 'stream-record', '');\n      await Future.delayed(const Duration(milliseconds: 800));")
-        with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
     # 4. استبدال شاشة المشغل
     dart_code = """import 'dart:async';
