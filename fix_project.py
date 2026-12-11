@@ -11,7 +11,7 @@ def main():
     if os.path.exists(pubspec_path):
         with open(pubspec_path, 'r', encoding='utf-8') as f: c = f.read()
         if 'github_release_apk_updater' not in c:
-            c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  github_release_apk_updater: ^1.0.6')
+            c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  github_release_apk_updater: ^1.0.12')
             with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
 
     # 2. تعديل مسار الحفظ وإضافة import (في channels_screen)
@@ -539,18 +539,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 """
-            # إضافة الدالة قبل initState
             c = c.replace('  @override\n  void initState() {', ad_func + '\n  @override\n  void initState() {')
-            # إضافة استدعاء الإعلان داخل initState الموجودة
             c = c.replace('super.initState();\n    _load();', 'super.initState();\n    _load();\n    Future.delayed(const Duration(milliseconds: 500), () { if (mounted) _showCinematicAd(); });')
             with open(rec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 7. إضافة كود التحديث التلقائي في SplashScreen
+    # 7. إضافة كود التحديث التلقائي في SplashScreen (تم تصحيح أسماء الدوال)
     splash_path = os.path.join(app_dir, 'lib/features/splash/splash_screen.dart')
     if os.path.exists(splash_path):
         with open(splash_path, 'r', encoding='utf-8') as f: c = f.read()
         
-        imports = "import 'package:github_release_apk_updater/github_release_apk_updater.dart';\nimport 'package:github_release_apk_updater/src/github_api_service.dart';\nimport 'package:github_release_apk_updater/src/apk_downloader_service.dart';\nimport 'package:github_release_apk_updater/src/version_comparator.dart';\n"
+        imports = "import 'package:github_release_apk_updater/github_release_apk_updater.dart';\n"
         if 'github_release_apk_updater' not in c:
             c = imports + c
 
@@ -586,7 +584,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ElevatedButton(
                   onPressed: () async {
                     Navigator.pop(context);
-                    await downloader.downloadAndInstallApk(release, (received, total) {});
+                    // التحميل ثم التثبيت (التوقيع الصحيح للإصدار 1.0.12)
+                    final filePath = await downloader.downloadAPK(
+                      release.apkUrl,
+                      null, // tokenGithub (null للتطبيقات العامة)
+                      (received, total) {},
+                    );
+                    if (filePath != null) {
+                      await updater.installApk(filePath);
+                    }
                   },
                   child: const Text('تحديث الآن'),
                 ),
