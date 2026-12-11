@@ -14,7 +14,15 @@ def main():
             c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  ffmpeg_kit_flutter_new: ^4.6.3\n  github_release_apk_updater: ^1.0.12')
             with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. قفل التطبيق على الوضع الطولي في main.dart
+    # 2. إضافة صلاحية تثبيت التطبيقات (للتحديث التلقائي)
+    manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
+    if os.path.exists(manifest_path):
+        with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
+        if 'REQUEST_INSTALL_PACKAGES' not in c:
+            c = c.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>')
+            with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 3. قفل التطبيق على الوضع الطولي في main.dart
     main_path = os.path.join(app_dir, 'lib/main.dart')
     if os.path.exists(main_path):
         with open(main_path, 'r', encoding='utf-8') as f: c = f.read()
@@ -24,7 +32,7 @@ def main():
                 c = "import 'package:flutter/services.dart';\n" + c
             with open(main_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 3. إنشاء RecordingManager
+    # 4. إنشاء RecordingManager
     manager_code = """import 'package:flutter/foundation.dart';
 import 'background_recording_service.dart';
 
@@ -51,7 +59,7 @@ class RecordingManager extends ChangeNotifier {
 """
     with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
 
-    # 4. إنشاء FFmpegRecorder
+    # 5. إنشاء FFmpegRecorder
     ffmpeg_code = """import 'dart:async';
 import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
@@ -92,7 +100,7 @@ class FFmpegRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
 
-    # 5. كتابة BackgroundRecordingService بالكامل
+    # 6. كتابة BackgroundRecordingService بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -218,7 +226,7 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 6. شاشة البداية الاحترافية
+    # 7. شاشة البداية الاحترافية
     splash_code = """import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -337,7 +345,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 """
     with open(os.path.join(app_dir, 'lib/features/splash/splash_screen.dart'), 'w', encoding='utf-8') as f: f.write(splash_code)
 
-    # 7. مشغل الفيديو (العلامة المائية + الدوران)
+    # 8. مشغل الفيديو (العلامة المائية + الدوران + التصميم الجديد)
     player_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -579,7 +587,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 """
     with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
-    # 8. إصلاح Gradle
+    # 9. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
