@@ -22,7 +22,7 @@ def main():
             c = c.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>')
             with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 3. إصلاح ملف main.dart (تشغيل Firebase)
+    # 3. إصلاح ملف main.dart
     main_code = """import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:media_kit/media_kit.dart';
@@ -42,27 +42,21 @@ Future<void> main() async {
   try {
     await Firebase.initializeApp(options: firebaseOptions);
   } catch (_) {}
-
   try {
     await RemoteConfigService.instance.init();
   } catch (_) {}
-
   try {
     await ThemeService.instance.load();
   } catch (_) {}
-
   try {
     await LocaleService.instance.load();
   } catch (_) {}
-
   try {
     MediaKit.ensureInitialized();
   } catch (_) {}
-
   try {
     await NotificationsService.instance.init();
   } catch (_) {}
-
   try {
     await BackgroundRecordingService.instance.ensureConfigured();
   } catch (_) {}
@@ -72,7 +66,6 @@ Future<void> main() async {
 
 class ShahidPlusApp extends StatefulWidget {
   const ShahidPlusApp({super.key});
-
   @override
   State<ShahidPlusApp> createState() => _ShahidPlusAppState();
 }
@@ -84,18 +77,13 @@ class _ShahidPlusAppState extends State<ShahidPlusApp> {
     ThemeService.instance.addListener(_rebuild);
     LocaleService.instance.addListener(_rebuild);
   }
-
-  void _rebuild() {
-    if (mounted) setState(() {});
-  }
-
+  void _rebuild() { if (mounted) setState(() {}); }
   @override
   void dispose() {
     ThemeService.instance.removeListener(_rebuild);
     LocaleService.instance.removeListener(_rebuild);
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -120,15 +108,12 @@ import 'background_recording_service.dart';
 class RecordingManager extends ChangeNotifier {
   RecordingManager._();
   static final RecordingManager instance = RecordingManager._();
-
   bool _isRecording = false;
   String? _recordingChannelId;
   Duration _elapsed = Duration.zero;
-
   bool get isRecording => _isRecording;
   String? get recordingChannelId => _recordingChannelId;
   Duration get elapsed => _elapsed;
-
   void updateFromService() {
     final service = BackgroundRecordingService.instance;
     _isRecording = service.isRecording;
@@ -154,16 +139,10 @@ class FFmpegRecorder {
   DateTime? _startedAt;
   bool _stopped = false;
   bool _fullyStopped = false;
-
   FFmpegRecorder({required this.playlistUrl, required this.outputPath});
-
   Duration get elapsed => _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
   bool get isFullyStopped => _fullyStopped;
-  void stop() {
-    _stopped = true;
-    _session?.cancel();
-  }
-
+  void stop() { _stopped = true; _session?.cancel(); }
   Future<void> run() async {
     _startedAt = DateTime.now();
     await File(outputPath).parent.create(recursive: true);
@@ -195,12 +174,10 @@ const kLastRecordingFailureKey = 'last_recording_failure_v1';
 class BackgroundRecordingService {
   BackgroundRecordingService._();
   static final BackgroundRecordingService instance = BackgroundRecordingService._();
-
   FFmpegRecorder? _current;
   Timer? _ticker;
   Timer? _alertsTimer;
   bool _finishing = false;
-
   String? _channelId;
   String? _channelName;
   String? _outputPath;
@@ -209,7 +186,6 @@ class BackgroundRecordingService {
 
   final _progressController = StreamController<Map<String, dynamic>?>.broadcast();
   final _stoppedController = StreamController<Map<String, dynamic>?>.broadcast();
-
   Stream<Map<String, dynamic>?> get progressStream => _progressController.stream;
   Stream<Map<String, dynamic>?> get stoppedStream => _stoppedController.stream;
 
@@ -225,11 +201,7 @@ class BackgroundRecordingService {
   }
 
   Future<void> startRecording({
-    required String channelId,
-    required String channelName,
-    required String playlistUrl,
-    required String outputPath,
-    int? maxDurationSeconds,
+    required String channelId, required String channelName, required String playlistUrl, required String outputPath, int? maxDurationSeconds,
   }) async {
     if (_current != null) await _finishRecording();
     _channelId = channelId;
@@ -237,7 +209,6 @@ class BackgroundRecordingService {
     _outputPath = outputPath;
     _startedAtMs = DateTime.now().millisecondsSinceEpoch;
     _maxDurationSeconds = maxDurationSeconds;
-
     final recorder = FFmpegRecorder(playlistUrl: playlistUrl, outputPath: outputPath);
     _current = recorder;
     recorder.run().catchError((_) => _finishRecording());
@@ -260,22 +231,18 @@ class BackgroundRecordingService {
     _finishing = true;
     bool success = false;
     try {
-      _ticker?.cancel();
-      _ticker = null;
+      _ticker?.cancel(); _ticker = null;
       final rec = _current;
       if (rec == null) return false;
-      
       rec.stop();
       for (int i = 0; i < 50 && !rec.isFullyStopped; i++) { await Future.delayed(const Duration(milliseconds: 200)); }
       await Future.delayed(const Duration(milliseconds: 1000));
-
       final durationSeconds = _startedAtMs == null ? 0 : ((DateTime.now().millisecondsSinceEpoch - _startedAtMs!) / 1000).round();
 
       if (_channelName != null && _outputPath != null) {
         try {
           final file = File(_outputPath!);
           final sizeBytes = await file.exists() ? await file.length() : 0;
-
           if (sizeBytes < 32 * 1024) {
             if (await file.exists()) { try { await file.delete(); } catch (_) {} }
             try {
@@ -285,11 +252,8 @@ class BackgroundRecordingService {
             success = false;
           } else {
             await RecordingsService.instance.add(RecordingItem(
-              id: DateTime.now().millisecondsSinceEpoch.toString(),
-              channelName: _channelName!,
-              filePath: _outputPath!,
-              createdAtMs: _startedAtMs ?? DateTime.now().millisecondsSinceEpoch,
-              durationSeconds: durationSeconds,
+              id: DateTime.now().millisecondsSinceEpoch.toString(), channelName: _channelName!,
+              filePath: _outputPath!, createdAtMs: _startedAtMs ?? DateTime.now().millisecondsSinceEpoch, durationSeconds: durationSeconds,
             ));
             success = true;
           }
@@ -297,17 +261,14 @@ class BackgroundRecordingService {
       }
       RecordingManager.instance.updateFromService();
       _stoppedController.add({'channelId': _channelId, 'channelName': _channelName, 'outputPath': _outputPath, 'durationSeconds': durationSeconds, 'success': success});
-    } catch (_) {} finally {
-      _current = null;
-      _finishing = false;
-    }
+    } catch (_) {} finally { _current = null; _finishing = false; }
     return success;
   }
 }
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 7. شاشة البداية (مع التعديل التجريبي + اسم الملف الصحيح)
+    # 7. شاشة البداية (مع زر الفحص اليدوي)
     splash_code = """import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -329,11 +290,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this, 
-      duration: const Duration(milliseconds: 1200)
-    )..repeat();
-
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
     Timer(const Duration(seconds: 3), () {
       if (mounted) {
         Navigator.of(context).pushReplacement(PageRouteBuilder(
@@ -343,10 +300,10 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
         ));
       }
     });
-    _checkForUpdates();
+    _checkForUpdates(manual: false);
   }
 
-  Future<void> _checkForUpdates() async {
+  Future<void> _checkForUpdates({required bool manual}) async {
     final updater = GithubReleaseApkUpdater();
     final apiService = GithubApiService();
     final downloader = ApkDownloaderService();
@@ -356,33 +313,48 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       final release = await apiService.getLatestGithubAPKRelease(
         ownerGithub: 'mamdmarnar1-gif', 
         repositoryGithub: 'sudani-iptv', 
-        apkKeyName: 'app-release.apk', // <-- تم تعديل هذا السطر
+        apkKeyName: 'app-release.apk',
         supportedAbis: supportedAbis
       );
       if (release != null) {
         final currentVersion = await updater.getCurrentAppVersion();
-        if (comparator.isNewerVersion(release.version, currentVersion) && mounted) {
-          showDialog(
-            context: context, barrierDismissible: false,
-            builder: (context) => AlertDialog(
-              title: const Text('تحديث متوفر!'),
-              content: Text('الإصدار الجديد ${release.version} متاح الآن. هل تريد التحديث؟'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(context), child: const Text('لاحقاً')),
-                ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(context);
-                    final filePath = await downloader.downloadAPK(release.apkUrl, null, (received, total) {});
-                    if (filePath != null) await updater.installApk(filePath);
-                  },
-                  child: const Text('تحديث الآن'),
-                ),
-              ],
-            ),
-          );
+        final isNewer = comparator.isNewerVersion(release.version, currentVersion);
+
+        if (isNewer) {
+          if (mounted) {
+            showDialog(
+              context: context, barrierDismissible: false,
+              builder: (context) => AlertDialog(
+                title: const Text('تحديث متوفر!'),
+                content: Text('الإصدار الجديد ${release.version} متاح الآن. هل تريد التحديث؟'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('لاحقاً')),
+                  ElevatedButton(
+                    onPressed: () async {
+                      Navigator.pop(context);
+                      final filePath = await downloader.downloadAPK(release.apkUrl, null, (received, total) {});
+                      if (filePath != null) await updater.installApk(filePath);
+                    },
+                    child: const Text('تحديث الآن'),
+                  ),
+                ],
+              ),
+            );
+          }
+        } else if (manual && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('أنت تملك أحدث إصدار ($currentVersion). آخر إصدار: ${release.version}'),
+            backgroundColor: Colors.green,
+          ));
         }
+      } else if (manual && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لم يتم العثور على أي إصدارات في GitHub.')));
       }
-    } catch (e) { print('Update check failed: $e'); }
+    } catch (e) {
+      if (manual && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red));
+      }
+    }
   }
 
   @override
@@ -396,21 +368,15 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
         final t = (_controller.value - delay) % 1.0;
         final bounce = sin(t * pi) * 12; 
         final rotation = _controller.value * 2 * pi;
-        
         return Transform.translate(
           offset: Offset(0, -bounce),
           child: Transform.rotate(
             angle: rotation,
             child: Container(
-              width: 13,
-              height: 13,
-              margin: const EdgeInsets.symmetric(horizontal: 2),
+              width: 13, height: 13, margin: const EdgeInsets.symmetric(horizontal: 2),
               decoration: BoxDecoration(
-                color: color,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(color: color.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 4))
-                ]
+                color: color, shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: color.withOpacity(0.4), blurRadius: 8, offset: const Offset(0, 4))]
               ),
             ),
           ),
@@ -428,86 +394,39 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 280,
-              height: 120,
+              width: 280, height: 120,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
                   Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                    mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(
-                        'شاهد',
-                        style: TextStyle(
-                          fontSize: 75,
-                          fontWeight: FontWeight.w900,
-                          color: const Color(0xFF111111),
-                          fontFamily: 'Roboto',
-                          letterSpacing: -2,
-                        ),
-                      ),
-                      Text(
-                        '+',
-                        style: TextStyle(
-                          fontSize: 75,
-                          fontWeight: FontWeight.w900,
-                          color: const Color(0xFF111111),
-                        ),
-                      ),
+                      const Text('شاهد', style: TextStyle(fontSize: 75, fontWeight: FontWeight.w900, color: Color(0xFF111111), fontFamily: 'Roboto', letterSpacing: -2)),
+                      const Text('+', style: TextStyle(fontSize: 75, fontWeight: FontWeight.w900, color: Color(0xFF111111))),
                     ],
                   ),
+                  Positioned(top: 0, right: 85, child: Container(width: 70, height: 35, color: Colors.white)),
                   Positioned(
-                    top: 0, 
-                    right: 85, 
-                    child: Container(
-                      width: 70,
-                      height: 35,
-                      color: Colors.white, 
-                    ),
-                  ),
-                  Positioned(
-                    top: 2, 
-                    right: 88, 
+                    top: 2, right: 88, 
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildDot(0, const Color(0xFF00E676)),
-                        _buildDot(1, const Color(0xFF00E676)),
-                        _buildDot(2, const Color(0xFF00A8FF)),
-                      ],
+                      children: [_buildDot(0, const Color(0xFF00E676)), _buildDot(1, const Color(0xFF00E676)), _buildDot(2, const Color(0xFF00A8FF))],
                     ),
                   ),
-                  Positioned(
-                    top: -15,
-                    right: 30,
-                    child: Text(
-                      'TV',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        color: const Color(0xFF1A73E8),
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ),
+                  const Positioned(top: -15, right: 30, child: Text('TV', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1A73E8), fontStyle: FontStyle.italic))),
                 ],
               ),
             ),
             const SizedBox(height: 60),
-            
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF00E676)),
-              ),
-            ),
+            const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF00E676)))),
             const SizedBox(height: 10),
-            const Text('تحديث تجريبي v1.1', style: TextStyle(color: Colors.grey, fontSize: 12)),
-            
+            const Text('نسخة التحديث v2.0', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 30),
+            TextButton.icon(
+              onPressed: () => _checkForUpdates(manual: true),
+              icon: const Icon(Icons.refresh, color: Colors.blue),
+              label: const Text('فحص التحديثات يدوياً', style: TextStyle(color: Colors.blue)),
+            )
           ],
         ),
       ),
@@ -542,12 +461,10 @@ class PlayerScreen extends StatefulWidget {
 class _PlayerScreenState extends State<PlayerScreen> {
   late final Player _player;
   late final VideoController _controller;
-
   bool _isRecording = false;
   Duration _recordingElapsed = Duration.zero;
   StreamSubscription? _progressSub;
   StreamSubscription? _stoppedSub;
-
   bool _showControls = true;
   Timer? _hideControlsTimer;
   Duration _position = Duration.zero;
@@ -558,29 +475,23 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void initState() {
     super.initState();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
-
     _player = Player();
     _controller = VideoController(_player);
     _player.open(Media(widget.channel.streamUrl));
-
     _player.stream.position.listen((pos) { if (mounted) setState(() => _position = pos); });
     _player.stream.duration.listen((dur) { if (mounted) setState(() => _duration = dur); });
     _player.stream.playing.listen((playing) { if (mounted) setState(() => _isPlaying = playing); });
-
     FavoritesService.instance.setLastWatched(widget.channel.id, widget.channel.name);
     WatchStatsService.instance.recordView(widget.channel.id);
-
     if (BackgroundRecordingService.instance.recordingChannelId == widget.channel.id) {
       _isRecording = true;
       _recordingElapsed = BackgroundRecordingService.instance.recordingElapsed;
     }
-
     _progressSub = BackgroundRecordingService.instance.progressStream.listen((data) {
       if (data != null && data['channelId'] == widget.channel.id && mounted) {
         setState(() { _isRecording = true; _recordingElapsed = Duration(seconds: data['elapsedSeconds']); });
       }
     });
-
     _stoppedSub = BackgroundRecordingService.instance.stoppedStream.listen((data) {
       if (data != null && data['channelId'] == widget.channel.id && mounted) {
         setState(() { _isRecording = false; _recordingElapsed = Duration.zero; });
@@ -590,7 +501,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ));
       }
     });
-
     RecordingManager.instance.addListener(_onRecordingUpdate);
     _onRecordingUpdate();
     _startHideTimer();
@@ -664,7 +574,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
         child: Stack(
           children: [
             Center(child: Video(controller: _controller)),
-            
             Positioned(
               top: 50, left: 20,
               child: Opacity(
@@ -678,7 +587,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ),
               ),
             ),
-
             if (_showControls)
               Positioned(
                 top: 0, left: 0, right: 0,
@@ -709,7 +617,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                 ),
               ),
-
             if (_showControls)
               Positioned(
                 bottom: 0, left: 0, right: 0,
