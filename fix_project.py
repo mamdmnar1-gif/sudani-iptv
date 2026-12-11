@@ -1,26 +1,47 @@
 import os
 
 def main():
-    # المسار الأساسي للمشروع بعد فك الضغط
     app_dir = 'app'
     if not os.path.exists(app_dir):
         print("Project directory not found!")
         return
 
-    # 1. تعديل مسار التسجيل إلى mkv
+    # 1. تعديل مسار التسجيل إلى mkv في channels_screen
     path = os.path.join(app_dir, 'lib/features/channels/channels_screen.dart')
     if os.path.exists(path):
         with open(path, 'r', encoding='utf-8') as f: c = f.read()
         c = c.replace('_$ts.ts', '_$ts.mkv')
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. زيادة وقت الانتظار لحفظ الملف
+    # 2. إصلاح background_recording_service (إضافة المتغيرات الناقصة وتعديل وقت الانتظار)
     path = os.path.join(app_dir, 'lib/core/background_recording_service.dart')
     if os.path.exists(path):
         with open(path, 'r', encoding='utf-8') as f: c = f.read()
+        
+        # إصلاح وقت الانتظار
         c = c.replace('i < 20', 'i < 50')
         c = c.replace('milliseconds: 150', 'milliseconds: 200')
         c = c.replace('milliseconds: 300', 'milliseconds: 1000')
+        
+        # إضافة المتغيرات الناقصة (Getters) ليتوافق مع شاشة المشغل
+        if 'String? get recordingChannelId' not in c:
+            c = c.replace(
+                'bool get isRecording => _current != null;',
+                'bool get isRecording => _current != null;\n  String? get recordingChannelId => _current == null ? null : _channelId;\n  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;'
+            )
+            # احتياطي في حال لم يوجد السطر السابق
+            if 'String? get recordingChannelId' not in c:
+                c = c.replace(
+                    'class BackgroundRecordingService {',
+                    'class BackgroundRecordingService {\n  String? get recordingChannelId => _channelId;\n  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;\n'
+                )
+        
+        # إصلاح دالة stopRecording لتُرجع Future<bool>
+        if 'Future<void> stopRecording()' in c:
+            c = c.replace('Future<void> stopRecording()', 'Future<bool> stopRecording() => _finishRecording();')
+        elif 'void stopRecording()' in c:
+            c = c.replace('void stopRecording()', 'Future<bool> stopRecording() => _finishRecording();')
+            
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
     # 3. إصلاح محرك mpv
@@ -30,7 +51,7 @@ def main():
         c = c.replace("await _trySetProperty(player, 'stream-record', '');", "await _trySetProperty(player, 'stream-record', '');\n      await Future.delayed(const Duration(milliseconds: 800));")
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 4. إنشاء شاشة المشغل الجديدة
+    # 4. استبدال شاشة المشغل
     dart_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -184,15 +205,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     path = kts_path if os.path.exists(kts_path) else groovy_path
     is_kts = path == kts_path
     
-    with open(path, 'r', encoding='utf-8') as f: c = f.read()
-    if 'coreLibraryDesugaring' not in c:
-        if is_kts:
-            c = c.replace('android {', 'android {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }')
-            c += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-        else:
-            c = c.replace('android {', 'android {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }')
-            c += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
-        with open(path, 'w', encoding='utf-8') as f: f.write(c)
+    if os.path.exists(path):
+        with open(path, 'r', encoding='utf-8') as f: c = f.read()
+        if 'coreLibraryDesugaring' not in c:
+            if is_kts:
+                c = c.replace('android {', 'android {\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true\n    }')
+                c += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+            else:
+                c = c.replace('android {', 'android {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }')
+                c += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
+            with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
 if __name__ == '__main__':
     main()
