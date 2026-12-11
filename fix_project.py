@@ -41,7 +41,7 @@ class RecordingManager extends ChangeNotifier {
 """
     with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
 
-    # 3. إنشاء FFmpegRecorder مع الرؤوس الصحيحة (لتجاوز حظر الخادم)
+    # 3. إنشاء FFmpegRecorder مع الرؤوس الصحيحة
     ffmpeg_code = """import 'dart:async';
 import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
@@ -69,7 +69,6 @@ class FFmpegRecorder {
     _startedAt = DateTime.now();
     await File(outputPath).parent.create(recursive: true);
 
-    // إضافة User-Agent و Referer لتجاوز حظر خوادم البث
     final ua = 'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
     final origin = Uri.parse(playlistUrl).origin;
     final headers = 'Referer: $origin/\\r\\nOrigin: $origin\\r\\n';
@@ -94,16 +93,136 @@ class FFmpegRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
 
-    # 4. تحديث background_recording_service
-    bg_path = os.path.join(app_dir, 'lib/core/background_recording_service.dart')
-    if os.path.exists(bg_path):
-        with open(bg_path, 'r', encoding='utf-8') as f: c = f.read()
-        c = c.replace("import 'mpv_stream_recorder.dart';", "import 'ffmpeg_recorder.dart';")
-        c = c.replace('MpvStreamRecorder? _current;', 'FFmpegRecorder? _current;')
-        c = c.replace('final recorder = MpvStreamRecorder(', 'final recorder = FFmpegRecorder(')
-        c = c.replace('_progressController.add(', 'RecordingManager.instance.updateFromService();\n        _progressController.add(')
-        c = c.replace('_stoppedController.add(', 'RecordingManager.instance.updateFromService();\n      _stoppedController.add(')
-        with open(bg_path, 'w', encoding='utf-8') as f: f.write(c)
+    # 4. كتابة background_recording_service بالكامل من الصفر (هذا هو الإصلاح الجذري)
+    bg_service_code = """import 'dart:async';
+import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'ffmpeg_recorder.dart';
+import 'recordings_service.dart';
+import 'auto_alerts_checker.dart';
+import 'recording_manager.dart';
+
+const kLastRecordingFailureKey = 'last_recording_failure_v1';
+
+class BackgroundRecordingService {
+  BackgroundRecordingService._();
+  static final BackgroundRecordingService instance = BackgroundRecordingService._();
+
+  FFmpegRecorder? _current;
+  Timer? _ticker;
+  Timer? _alertsTimer;
+  bool _finishing = false;
+
+  String? _channelId;
+  String? _channelName;
+  String? _outputPath;
+  int? _startedAtMs;
+  int? _maxDurationSeconds;
+
+  final _progressController = StreamController<Map<String, dynamic>?>.broadcast();
+  final _stoppedController = StreamController<Map<String, dynamic>?>.broadcast();
+
+  Stream<Map<String, dynamic>?> get progressStream => _progressController.stream;
+  Stream<Map<String, dynamic>?> get stoppedStream => _stoppedController.stream;
+
+  bool get isRecording => _current != null;
+  String? get recordingChannelId => _current == null ? null : _channelId;
+  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;
+  int? get recordingMaxDurationSeconds => _current == null ? null : _maxDurationSeconds;
+
+  Future<void> ensureConfigured() async {}
+
+  Future<void> ensureServiceRunning() async {
+    _alertsTimer ??= Timer.periodic(const Duration(minutes: 5), (_) {
+      runAutoAlertsCheck().catchError((_) {});
+    });
+    runAutoAlertsCheck().catchError((_) {});
+  }
+
+  Future<void> startRecording({
+    required String channelId,
+    required String channelName,
+    required String playlistUrl,
+    required String outputPath,
+    int? maxDurationSeconds,
+  }) async {
+    if (_current != null) await _finishRecording();
+    _channelId = channelId;
+    _channelName = channelName;
+    _outputPath = outputPath;
+    _startedAtMs = DateTime.now().millisecondsSinceEpoch;
+    _maxDurationSeconds = maxDurationSeconds;
+
+    final recorder = FFmpegRecorder(playlistUrl: playlistUrl, outputPath: outputPath);
+    _current = recorder;
+    recorder.run().catchError((_) => _finishRecording());
+
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      try {
+        final elapsed = _current?.elapsed ?? Duration.zero;
+        RecordingManager.instance.updateFromService();
+        _progressController.add({'elapsedSeconds': elapsed.inSeconds, 'channelId': _channelId});
+        if (_maxDurationSeconds != null && elapsed.inSeconds >= _maxDurationSeconds!) _finishRecording();
+      } catch (_) {}
+    });
+  }
+
+  Future<bool> stopRecording() => _finishRecording();
+
+  Future<bool> _finishRecording() async {
+    if (_finishing) return false;
+    _finishing = true;
+    bool success = false;
+    try {
+      _ticker?.cancel();
+      _ticker = null;
+      final rec = _current;
+      if (rec == null) return false;
+      
+      rec.stop();
+      for (int i = 0; i < 50 && !rec.isFullyStopped; i++) {
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+      await Future.delayed(const Duration(milliseconds: 1000));
+
+      final durationSeconds = _startedAtMs == null ? 0 : ((DateTime.now().millisecondsSinceEpoch - _startedAtMs!) / 1000).round();
+
+      if (_channelName != null && _outputPath != null) {
+        try {
+          final file = File(_outputPath!);
+          final sizeBytes = await file.exists() ? await file.length() : 0;
+
+          if (sizeBytes < 32 * 1024) {
+            if (await file.exists()) { try { await file.delete(); } catch (_) {} }
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(kLastRecordingFailureKey, 'لم نتمكن من تسجيل محتوى حقيقي من "$_channelName" — قد يكون الخادم يمنع التسجيل.');
+            } catch (_) {}
+            success = false;
+          } else {
+            await RecordingsService.instance.add(RecordingItem(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              channelName: _channelName!,
+              filePath: _outputPath!,
+              createdAtMs: _startedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+              durationSeconds: durationSeconds,
+            ));
+            success = true;
+          }
+        } catch (_) { success = false; }
+      }
+      RecordingManager.instance.updateFromService();
+      _stoppedController.add({'channelId': _channelId, 'channelName': _channelName, 'outputPath': _outputPath, 'durationSeconds': durationSeconds, 'success': success});
+    } catch (_) {} finally {
+      _current = null;
+      _finishing = false;
+    }
+    return success;
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
     # 5. تحديث player_screen
     player_path = os.path.join(app_dir, 'lib/features/player/player_screen.dart')
@@ -129,7 +248,7 @@ class FFmpegRecorder {
         c = c.replace('super.dispose();', 'RecordingManager.instance.removeListener(_onRecordingUpdate);\n    super.dispose();')
         with open(player_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 6. إضافة كود التحديث التلقائي في SplashScreen (بدون أخطاء)
+    # 6. إضافة كود التحديث التلقائي في SplashScreen
     splash_path = os.path.join(app_dir, 'lib/features/splash/splash_screen.dart')
     if os.path.exists(splash_path):
         with open(splash_path, 'r', encoding='utf-8') as f: c = f.read()
@@ -195,7 +314,7 @@ class FFmpegRecorder {
 
         with open(splash_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 7. إصلاح Gradle (لضمان البناء)
+    # 7. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
