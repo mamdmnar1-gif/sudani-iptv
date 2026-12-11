@@ -14,7 +14,7 @@ def main():
             c = c.replace('dependencies:\n  flutter:\n    sdk: flutter', 'dependencies:\n  flutter:\n    sdk: flutter\n  ffmpeg_kit_flutter_new: ^4.6.3\n  github_release_apk_updater: ^1.0.12')
             with open(pubspec_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 1.5 إضافة صلاحية التثبيت
+    # 2. إضافة صلاحية التثبيت
     manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
     if os.path.exists(manifest_path):
         with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
@@ -22,7 +22,7 @@ def main():
             c = c.replace('</manifest>', '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>')
             with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إصلاح ملف main.dart (تشغيل Firebase في البداية)
+    # 3. إصلاح ملف main.dart (تشغيل Firebase)
     main_code = """import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:media_kit/media_kit.dart';
@@ -44,7 +44,7 @@ Future<void> main() async {
   } catch (_) {}
 
   try {
-    await RemoteConfigService.instance.init(); // <-- إصلاح: تشغيل جلب البيانات
+    await RemoteConfigService.instance.init();
   } catch (_) {}
 
   try {
@@ -113,7 +113,7 @@ class _ShahidPlusAppState extends State<ShahidPlusApp> {
 """
     with open(os.path.join(app_dir, 'lib/main.dart'), 'w', encoding='utf-8') as f: f.write(main_code)
 
-    # 3. إنشاء RecordingManager
+    # 4. إنشاء RecordingManager
     manager_code = """import 'package:flutter/foundation.dart';
 import 'background_recording_service.dart';
 
@@ -140,7 +140,7 @@ class RecordingManager extends ChangeNotifier {
 """
     with open(os.path.join(app_dir, 'lib/core/recording_manager.dart'), 'w', encoding='utf-8') as f: f.write(manager_code)
 
-    # 4. إنشاء FFmpegRecorder
+    # 5. إنشاء FFmpegRecorder
     ffmpeg_code = """import 'dart:async';
 import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
@@ -181,7 +181,7 @@ class FFmpegRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/ffmpeg_recorder.dart'), 'w', encoding='utf-8') as f: f.write(ffmpeg_code)
 
-    # 5. كتابة BackgroundRecordingService بالكامل
+    # 6. كتابة BackgroundRecordingService
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -307,7 +307,7 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 6. شاشة البداية الاحترافية (بيضاء بالكامل)
+    # 7. شاشة البداية (مع التعديل التجريبي)
     splash_code = """import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -417,19 +417,17 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white, // خلفية بيضاء نقية
+      backgroundColor: Colors.white,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // الشعار
             SizedBox(
               width: 280,
               height: 120,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  // النص الأساسي
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -455,8 +453,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       ),
                     ],
                   ),
-                  
-                  // قناع أبيض لإخفاء النقاط الأصلية
                   Positioned(
                     top: 0, 
                     right: 85, 
@@ -466,8 +462,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       color: Colors.white, 
                     ),
                   ),
-                  
-                  // النقاط المتحركة
                   Positioned(
                     top: 2, 
                     right: 88, 
@@ -480,8 +474,6 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                       ],
                     ),
                   ),
-
-                  // كلمة TV
                   Positioned(
                     top: -15,
                     right: 30,
@@ -499,15 +491,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               ),
             ),
             const SizedBox(height: 60),
-            // مؤشر تحميل بسيط
+            
+            // التعديل التجريبي: تغيير اللون إلى الأخضر
             const SizedBox(
               width: 24,
               height: 24,
               child: CircularProgressIndicator(
                 strokeWidth: 2.5,
-                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF1A73E8)),
+                valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF00E676)),
               ),
             ),
+            const SizedBox(height: 10),
+            const Text('تحديث تجريبي v1.1', style: TextStyle(color: Colors.grey, fontSize: 12)),
+            
           ],
         ),
       ),
@@ -517,7 +513,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 """
     with open(os.path.join(app_dir, 'lib/features/splash/splash_screen.dart'), 'w', encoding='utf-8') as f: f.write(splash_code)
 
-    # 7. مشغل الفيديو (العلامة المائية + الدوران)
+    # 8. مشغل الفيديو
     player_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -665,7 +661,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
           children: [
             Center(child: Video(controller: _controller)),
             
-            // العلامة المائية
             Positioned(
               top: 50, left: 20,
               child: Opacity(
@@ -759,7 +754,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 """
     with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
-    # 8. إصلاح Gradle
+    # 9. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
