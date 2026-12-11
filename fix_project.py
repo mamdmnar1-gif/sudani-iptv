@@ -6,14 +6,15 @@ def main():
         print("Project directory not found!")
         return
 
-    # 1. تعديل مسار التسجيل إلى mkv
+    # 1. تعديل مسار الحفظ إلى مجلد عام في الهاتف (ShahidPlus)
     path = os.path.join(app_dir, 'lib/features/channels/channels_screen.dart')
     if os.path.exists(path):
         with open(path, 'r', encoding='utf-8') as f: c = f.read()
-        c = c.replace('_$ts.ts', '_$ts.mkv')
+        c = c.replace("final dir = await getApplicationDocumentsDirectory();", "final dir = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();\n      final outDir = Directory('${dir.path}/ShahidPlus');\n      if (!await outDir.exists()) await outDir.create(recursive: true);")
+        c = c.replace("final outputPath = '${dir.path}/recordings/${safeName}_$ts.mkv';", "final outputPath = '${outDir.path}/${safeName}_$ts.mkv';")
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إنشاء ملف mpv_stream_recorder.dart (لأنه كان مفقوداً)
+    # 2. إنشاء ملف mpv_stream_recorder.dart
     mpv_code = """import 'dart:async';
 import 'dart:io';
 import 'package:media_kit/media_kit.dart';
@@ -29,74 +30,51 @@ class MpvStreamRecorder {
 
   MpvStreamRecorder({required this.playlistUrl, required this.outputPath});
 
-  Duration get elapsed =>
-      _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
-
+  Duration get elapsed => _startedAt == null ? Duration.zero : DateTime.now().difference(_startedAt!);
   bool get isFullyStopped => _fullyStopped;
-
   void stop() => _stopped = true;
 
   Future<void> _trySetProperty(Player player, String name, String value) async {
     try {
       final dynamic p = player;
       final dynamic platform = p.platform;
-      if (platform != null) {
-        await platform.setProperty(name, value);
-      }
+      if (platform != null) await platform.setProperty(name, value);
     } catch (_) {}
   }
 
   Future<void> run() async {
     _startedAt = DateTime.now();
     await File(outputPath).parent.create(recursive: true);
-
     final player = Player();
     _player = player;
 
     try {
-      try {
-        await player.setVolume(0);
-      } catch (_) {}
-
+      try { await player.setVolume(0); } catch (_) {}
       await _trySetProperty(player, 'stream-record', outputPath);
-
       await player.open(Media(playlistUrl), play: true);
 
-      int lastSize = 0;
-      int stalledTicks = 0;
+      int lastSize = 0, stalledTicks = 0;
       const stallLimitTicks = 25;
 
       while (!_stopped) {
         await Future.delayed(const Duration(seconds: 1));
         if (_stopped) break;
-
         try {
           final f = File(outputPath);
           final size = await f.exists() ? await f.length() : 0;
-          if (size <= lastSize) {
-            stalledTicks++;
-          } else {
-            stalledTicks = 0;
-          }
+          if (size <= lastSize) stalledTicks++; else stalledTicks = 0;
           lastSize = size;
-
           if (stalledTicks >= stallLimitTicks) {
             stalledTicks = 0;
-            try {
-              await player.open(Media(playlistUrl), play: true);
-            } catch (_) {}
+            try { await player.open(Media(playlistUrl), play: true); } catch (_) {}
           }
         } catch (_) {}
       }
     } finally {
       await _trySetProperty(player, 'stream-record', '');
       await Future.delayed(const Duration(milliseconds: 800));
-      try {
-        await player.stop();
-      } catch (_) {}
-      try {
-        player.dispose();
-      } catch (_) {}
+      try { await player.stop(); } catch (_) {}
+      try { player.dispose(); } catch (_) {}
       await Future.delayed(const Duration(milliseconds: 800));
       _fullyStopped = true;
     }
@@ -105,7 +83,7 @@ class MpvStreamRecorder {
 """
     with open(os.path.join(app_dir, 'lib/core/mpv_stream_recorder.dart'), 'w', encoding='utf-8') as f: f.write(mpv_code)
 
-    # 3. كتابة ملف background_recording_service بالكامل
+    # 3. كتابة background_recording_service بالكامل
     bg_service_code = """import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -157,10 +135,7 @@ class BackgroundRecordingService {
     required String outputPath,
     int? maxDurationSeconds,
   }) async {
-    if (_current != null) {
-      await _finishRecording();
-    }
-
+    if (_current != null) await _finishRecording();
     _channelId = channelId;
     _channelName = channelName;
     _outputPath = outputPath;
@@ -169,22 +144,14 @@ class BackgroundRecordingService {
 
     final recorder = MpvStreamRecorder(playlistUrl: playlistUrl, outputPath: outputPath);
     _current = recorder;
-
-    recorder.run().catchError((_) {
-      _finishRecording();
-    });
+    recorder.run().catchError((_) => _finishRecording());
 
     _ticker?.cancel();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       try {
         final elapsed = _current?.elapsed ?? Duration.zero;
-        _progressController.add({
-          'elapsedSeconds': elapsed.inSeconds,
-          'channelId': _channelId,
-        });
-        if (_maxDurationSeconds != null && elapsed.inSeconds >= _maxDurationSeconds!) {
-          _finishRecording();
-        }
+        _progressController.add({'elapsedSeconds': elapsed.inSeconds, 'channelId': _channelId});
+        if (_maxDurationSeconds != null && elapsed.inSeconds >= _maxDurationSeconds!) _finishRecording();
       } catch (_) {}
     });
   }
@@ -198,66 +165,43 @@ class BackgroundRecordingService {
     try {
       _ticker?.cancel();
       _ticker = null;
-
       final rec = _current;
-      final channelId = _channelId;
-      final channelName = _channelName;
-      final outputPath = _outputPath;
       if (rec == null) return false;
       
       rec.stop();
-      
       for (int i = 0; i < 50 && !rec.isFullyStopped; i++) {
         await Future.delayed(const Duration(milliseconds: 200));
       }
       await Future.delayed(const Duration(milliseconds: 1000));
 
-      final durationSeconds = _startedAtMs == null
-          ? 0
-          : ((DateTime.now().millisecondsSinceEpoch - _startedAtMs!) / 1000).round();
+      final durationSeconds = _startedAtMs == null ? 0 : ((DateTime.now().millisecondsSinceEpoch - _startedAtMs!) / 1000).round();
 
-      if (channelName != null && outputPath != null) {
+      if (_channelName != null && _outputPath != null) {
         try {
-          final file = File(outputPath);
+          final file = File(_outputPath!);
           final sizeBytes = await file.exists() ? await file.length() : 0;
 
           if (sizeBytes < 32 * 1024) {
-            if (await file.exists()) {
-              try { await file.delete(); } catch (_) {}
-            }
+            if (await file.exists()) { try { await file.delete(); } catch (_) {} }
             try {
               final prefs = await SharedPreferences.getInstance();
-              await prefs.setString(
-                kLastRecordingFailureKey,
-                'لم نتمكن من تسجيل محتوى حقيقي من "$channelName" — '
-                'رغم أن تشغيل القناة مباشرة يعمل بشكل طبيعي.',
-              );
+              await prefs.setString(kLastRecordingFailureKey, 'لم نتمكن من تسجيل محتوى حقيقي من "$_channelName" — قد يكون الخادم يمنع التسجيل.');
             } catch (_) {}
             success = false;
           } else {
             await RecordingsService.instance.add(RecordingItem(
               id: DateTime.now().millisecondsSinceEpoch.toString(),
-              channelName: channelName,
-              filePath: outputPath,
+              channelName: _channelName!,
+              filePath: _outputPath!,
               createdAtMs: _startedAtMs ?? DateTime.now().millisecondsSinceEpoch,
               durationSeconds: durationSeconds,
             ));
             success = true;
           }
-        } catch (_) {
-          success = false;
-        }
+        } catch (_) { success = false; }
       }
-
-      _stoppedController.add({
-        'channelId': channelId,
-        'channelName': channelName,
-        'outputPath': outputPath,
-        'durationSeconds': durationSeconds,
-        'success': success,
-      });
-    } catch (_) {
-    } finally {
+      _stoppedController.add({'channelId': _channelId, 'channelName': _channelName, 'outputPath': _outputPath, 'durationSeconds': durationSeconds, 'success': success});
+    } catch (_) {} finally {
       _current = null;
       _finishing = false;
     }
@@ -267,8 +211,8 @@ class BackgroundRecordingService {
 """
     with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
-    # 4. استبدال شاشة المشغل
-    dart_code = """import 'dart:async';
+    # 4. مشغل الفيديو الاحترافي الجديد
+    player_code = """import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -298,6 +242,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   StreamSubscription? _progressSub;
   StreamSubscription? _stoppedSub;
 
+  bool _showControls = true;
+  Timer? _hideControlsTimer;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  bool _isPlaying = true;
+
   @override
   void initState() {
     super.initState();
@@ -306,6 +256,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _player = Player();
     _controller = VideoController(_player);
     _player.open(Media(widget.channel.streamUrl));
+
+    _player.stream.position.listen((pos) { if (mounted) setState(() => _position = pos); });
+    _player.stream.duration.listen((dur) { if (mounted) setState(() => _duration = dur); });
+    _player.stream.playing.listen((playing) { if (mounted) setState(() => _isPlaying = playing); });
 
     FavoritesService.instance.setLastWatched(widget.channel.id, widget.channel.name);
     WatchStatsService.instance.recordView(widget.channel.id);
@@ -317,30 +271,87 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
     _progressSub = BackgroundRecordingService.instance.progressStream.listen((data) {
       if (data != null && data['channelId'] == widget.channel.id && mounted) {
-        setState(() {
-          _isRecording = true;
-          _recordingElapsed = Duration(seconds: data['elapsedSeconds']);
-        });
+        setState(() { _isRecording = true; _recordingElapsed = Duration(seconds: data['elapsedSeconds']); });
       }
     });
 
     _stoppedSub = BackgroundRecordingService.instance.stoppedStream.listen((data) {
       if (data != null && data['channelId'] == widget.channel.id && mounted) {
-        setState(() {
-          _isRecording = false;
-          _recordingElapsed = Duration.zero;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(data['success'] == true ? 'تم حفظ التسجيل بنجاح' : 'فشل حفظ التسجيل'),
-            backgroundColor: data['success'] == true ? Colors.green : Colors.red,
-          ),
-        );
+        setState(() { _isRecording = false; _recordingElapsed = Duration.zero; });
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(data['success'] == true ? 'تم حفظ التسجيل بنجاح' : 'فشل حفظ التسجيل'),
+          backgroundColor: data['success'] == true ? Colors.green : Colors.red,
+        ));
       }
+    });
+
+    _startHideTimer();
+  }
+
+  void _startHideTimer() {
+    _hideControlsTimer?.cancel();
+    _hideControlsTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted && _isPlaying) setState(() => _showControls = false);
     });
   }
 
+  void _toggleControls() {
+    setState(() => _showControls = !_showControls);
+    if (_showControls) _startHideTimer();
+  }
+
+  Future<void> _showCinematicAd() async {
+    await showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1E1E2C), Color(0xFF2C1E3F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.amber.withOpacity(0.5), width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.topRight,
+                child: GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: const Icon(Icons.close, color: Colors.white54, size: 28),
+                ),
+              ),
+              const Icon(Icons.movie_creation_rounded, color: Colors.amber, size: 60),
+              const SizedBox(height: 15),
+              const Text('اصنع محتواك السينمائي!', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold, fontFamily: 'Cairo')),
+              const SizedBox(height: 10),
+              const Text(
+                'يمكنك الآن تسجيل قنواتك المفضلة بجودة عالية، وإضافة التعديلات، ونشرها على وسائل التواصل الاجتماعي كأنها محتوى احترافي.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.amber,
+                  foregroundColor: Colors.black,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 12),
+                ),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('ابدأ الإبداع الآن', style: TextStyle(fontWeight: FontWeight.bold)),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _toggleRecording() async {
+    if (!_isRecording) await _showCinematicAd(); // إظهار الإعلان قبل التسجيل
+
     if (_isRecording) {
       await BackgroundRecordingService.instance.stopRecording();
     } else {
@@ -348,10 +359,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (chosen == -1) return;
 
       try {
-        final dir = await getApplicationDocumentsDirectory();
+        final dir = await getExternalStorageDirectory() ?? await getApplicationDocumentsDirectory();
+        final outDir = Directory('${dir.path}/ShahidPlus');
+        if (!await outDir.exists()) await outDir.create(recursive: true);
+
         final safeName = widget.channel.id.replaceAll(RegExp(r'[^A-Za-z0-9_\\-]'), '_');
         final ts = DateTime.now().millisecondsSinceEpoch;
-        final outputPath = '${dir.path}/recordings/${safeName}_$ts.mkv';
+        final outputPath = '${outDir.path}/${safeName}_$ts.mkv';
 
         await BackgroundRecordingService.instance.startRecording(
           channelId: widget.channel.id,
@@ -361,22 +375,20 @@ class _PlayerScreenState extends State<PlayerScreen> {
           maxDurationSeconds: chosen,
         );
       } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: $e')));
-        }
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذر بدء التسجيل: $e')));
       }
     }
   }
 
-  String _formatDuration(Duration d) {
-    final h = d.inHours.toString().padLeft(2, '0');
-    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
-    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
-    return h == '00' ? '$m:$s' : '$h:$m:$s';
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
   }
 
   @override
   void dispose() {
+    _hideControlsTimer?.cancel();
     _progressSub?.cancel();
     _stoppedSub?.cancel();
     _player.dispose();
@@ -388,34 +400,154 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Center(child: Video(controller: _controller)),
-          Positioned(
-            top: 16, right: 16,
-            child: IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white),
-              onPressed: () => Navigator.pop(context),
-            ),
-          ),
-          Positioned(
-            bottom: 16, right: 16,
-            child: FloatingActionButton.extended(
-              onPressed: _toggleRecording,
-              backgroundColor: _isRecording ? Colors.red : Colors.blueGrey,
-              icon: Icon(_isRecording ? Icons.stop : Icons.fiber_manual_record),
-              label: Text(_isRecording ? _formatDuration(_recordingElapsed) : 'تسجيل'),
-            ),
-          ),
-        ],
+      body: GestureDetector(
+        onTap: _toggleControls,
+        child: Stack(
+          children: [
+            Center(child: Video(controller: _controller)),
+            
+            if (_showControls)
+              Positioned(
+                top: 0, left: 0, right: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.black87, Colors.transparent], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Row(
+                      children: [
+                        IconButton(icon: const Icon(Icons.arrow_back, color: Colors.white), onPressed: () => Navigator.pop(context)),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(widget.channel.name, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
+                        if (_isRecording)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(color: Colors.red.withOpacity(0.8), borderRadius: BorderRadius.circular(15)),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.fiber_manual_record, color: Colors.white, size: 14),
+                                const SizedBox(width: 5),
+                                Text(_fmt(_recordingElapsed), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            if (_showControls)
+              Positioned(
+                bottom: 0, left: 0, right: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                  decoration: const BoxDecoration(gradient: LinearGradient(colors: [Colors.transparent, Colors.black87], begin: Alignment.topCenter, end: Alignment.bottomCenter)),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(_fmt(_position), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            Text(_fmt(_duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          ],
+                        ),
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6), overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                          ),
+                          child: Slider(
+                            value: _position.inSeconds.toDouble(),
+                            min: 0,
+                            max: _duration.inSeconds.toDouble() > 0 ? _duration.inSeconds.toDouble() : 1,
+                            onChanged: (val) => _player.seek(Duration(seconds: val.toInt())),
+                            activeColor: Colors.amber,
+                            inactiveColor: Colors.white30,
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton(icon: const Icon(Icons.volume_up, color: Colors.white), onPressed: () {}),
+                            IconButton(
+                              iconSize: 50,
+                              icon: Icon(_isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled, color: Colors.white),
+                              onPressed: () => _player.playOrPause(),
+                            ),
+                            IconButton(
+                              icon: Icon(_isRecording ? Icons.stop_circle : Icons.fiber_manual_record, color: _isRecording ? Colors.red : Colors.white, size: 30),
+                              onPressed: _toggleRecording,
+                            ),
+                            IconButton(icon: const Icon(Icons.fullscreen, color: Colors.white), onPressed: () {}),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
 """
-    with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(dart_code)
+    with open(os.path.join(app_dir, 'lib/features/player/player_screen.dart'), 'w', encoding='utf-8') as f: f.write(player_code)
 
-    # 5. إصلاح Gradle
+    # 5. تعديل شاشة التسجيلات لإضافة الإعلان عند الدخول
+    rec_path = os.path.join(app_dir, 'lib/features/recordings/recordings_screen.dart')
+    if os.path.exists(rec_path):
+        with open(rec_path, 'r', encoding='utf-8') as f: c = f.read()
+        if 'showCinematicAd' not in c:
+            c = c.replace("class _RecordingsScreenState extends State<RecordingsScreen> {", """class _RecordingsScreenState extends State<RecordingsScreen> {
+  void _showCinematicAd() {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [Color(0xFF1E1E2C), Color(0xFF2C1E3F)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.amber.withOpacity(0.5), width: 1.5),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.topRight,
+                child: GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: const Icon(Icons.close, color: Colors.white54, size: 28),
+                ),
+              ),
+              const Icon(Icons.movie_creation_rounded, color: Colors.amber, size: 60),
+              const SizedBox(height: 15),
+              const Text('اصنع محتواك السينمائي!', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              const Text('يمكنك الآن تسجيل قنواتك المفضلة بجودة عالية، وإضافة التعديلات، ونشرها على وسائل التواصل الاجتماعي.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    Future.delayed(const Duration(milliseconds: 500), () { if (mounted) _showCinematicAd(); });
+  }
+""")
+            with open(rec_path, 'w', encoding='utf-8') as f: f.write(c)
+
+    # 6. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
