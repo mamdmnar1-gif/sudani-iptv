@@ -13,36 +13,167 @@ def main():
         c = c.replace('_$ts.ts', '_$ts.mkv')
         with open(path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 2. إصلاح background_recording_service (إضافة المتغيرات الناقصة وتعديل وقت الانتظار)
-    path = os.path.join(app_dir, 'lib/core/background_recording_service.dart')
-    if os.path.exists(path):
-        with open(path, 'r', encoding='utf-8') as f: c = f.read()
-        
-        # إصلاح وقت الانتظار
-        c = c.replace('i < 20', 'i < 50')
-        c = c.replace('milliseconds: 150', 'milliseconds: 200')
-        c = c.replace('milliseconds: 300', 'milliseconds: 1000')
-        
-        # إضافة المتغيرات الناقصة (Getters) ليتوافق مع شاشة المشغل
-        if 'String? get recordingChannelId' not in c:
-            c = c.replace(
-                'bool get isRecording => _current != null;',
-                'bool get isRecording => _current != null;\n  String? get recordingChannelId => _current == null ? null : _channelId;\n  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;'
-            )
-            # احتياطي في حال لم يوجد السطر السابق
-            if 'String? get recordingChannelId' not in c:
-                c = c.replace(
-                    'class BackgroundRecordingService {',
-                    'class BackgroundRecordingService {\n  String? get recordingChannelId => _channelId;\n  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;\n'
-                )
-        
-        # إصلاح دالة stopRecording لتُرجع Future<bool>
-        if 'Future<void> stopRecording()' in c:
-            c = c.replace('Future<void> stopRecording()', 'Future<bool> stopRecording() => _finishRecording();')
-        elif 'void stopRecording()' in c:
-            c = c.replace('void stopRecording()', 'Future<bool> stopRecording() => _finishRecording();')
-            
-        with open(path, 'w', encoding='utf-8') as f: f.write(c)
+    # 2. كتابة ملف background_recording_service بالكامل من الصفر لضمان عدم وجود أخطاء
+    bg_service_code = """import 'dart:async';
+import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'mpv_stream_recorder.dart';
+import 'recordings_service.dart';
+import 'auto_alerts_checker.dart';
+
+const kLastRecordingFailureKey = 'last_recording_failure_v1';
+
+class BackgroundRecordingService {
+  BackgroundRecordingService._();
+  static final BackgroundRecordingService instance = BackgroundRecordingService._();
+
+  MpvStreamRecorder? _current;
+  Timer? _ticker;
+  Timer? _alertsTimer;
+  bool _finishing = false;
+
+  String? _channelId;
+  String? _channelName;
+  String? _outputPath;
+  int? _startedAtMs;
+  int? _maxDurationSeconds;
+
+  final _progressController = StreamController<Map<String, dynamic>?>.broadcast();
+  final _stoppedController = StreamController<Map<String, dynamic>?>.broadcast();
+
+  Stream<Map<String, dynamic>?> get progressStream => _progressController.stream;
+  Stream<Map<String, dynamic>?> get stoppedStream => _stoppedController.stream;
+
+  bool get isRecording => _current != null;
+  String? get recordingChannelId => _current == null ? null : _channelId;
+  Duration get recordingElapsed => _current?.elapsed ?? Duration.zero;
+  int? get recordingMaxDurationSeconds => _current == null ? null : _maxDurationSeconds;
+
+  Future<void> ensureConfigured() async {}
+
+  Future<void> ensureServiceRunning() async {
+    _alertsTimer ??= Timer.periodic(const Duration(minutes: 5), (_) {
+      runAutoAlertsCheck().catchError((_) {});
+    });
+    runAutoAlertsCheck().catchError((_) {});
+  }
+
+  Future<void> startRecording({
+    required String channelId,
+    required String channelName,
+    required String playlistUrl,
+    required String outputPath,
+    int? maxDurationSeconds,
+  }) async {
+    if (_current != null) {
+      await _finishRecording();
+    }
+
+    _channelId = channelId;
+    _channelName = channelName;
+    _outputPath = outputPath;
+    _startedAtMs = DateTime.now().millisecondsSinceEpoch;
+    _maxDurationSeconds = maxDurationSeconds;
+
+    final recorder = MpvStreamRecorder(playlistUrl: playlistUrl, outputPath: outputPath);
+    _current = recorder;
+
+    recorder.run().catchError((_) {
+      _finishRecording();
+    });
+
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      try {
+        final elapsed = _current?.elapsed ?? Duration.zero;
+        _progressController.add({
+          'elapsedSeconds': elapsed.inSeconds,
+          'channelId': _channelId,
+        });
+        if (_maxDurationSeconds != null && elapsed.inSeconds >= _maxDurationSeconds!) {
+          _finishRecording();
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<bool> stopRecording() => _finishRecording();
+
+  Future<bool> _finishRecording() async {
+    if (_finishing) return false;
+    _finishing = true;
+    bool success = false;
+    try {
+      _ticker?.cancel();
+      _ticker = null;
+
+      final rec = _current;
+      final channelId = _channelId;
+      final channelName = _channelName;
+      final outputPath = _outputPath;
+      if (rec == null) return false;
+      
+      rec.stop();
+      
+      for (int i = 0; i < 50 && !rec.isFullyStopped; i++) {
+        await Future.delayed(const Duration(milliseconds: 200));
+      }
+      await Future.delayed(const Duration(milliseconds: 1000));
+
+      final durationSeconds = _startedAtMs == null
+          ? 0
+          : ((DateTime.now().millisecondsSinceEpoch - _startedAtMs!) / 1000).round();
+
+      if (channelName != null && outputPath != null) {
+        try {
+          final file = File(outputPath);
+          final sizeBytes = await file.exists() ? await file.length() : 0;
+
+          if (sizeBytes < 32 * 1024) {
+            if (await file.exists()) {
+              try { await file.delete(); } catch (_) {}
+            }
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(
+                kLastRecordingFailureKey,
+                'لم نتمكن من تسجيل محتوى حقيقي من "$channelName" — '
+                'رغم أن تشغيل القناة مباشرة يعمل بشكل طبيعي.',
+              );
+            } catch (_) {}
+            success = false;
+          } else {
+            await RecordingsService.instance.add(RecordingItem(
+              id: DateTime.now().millisecondsSinceEpoch.toString(),
+              channelName: channelName,
+              filePath: outputPath,
+              createdAtMs: _startedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+              durationSeconds: durationSeconds,
+            ));
+            success = true;
+          }
+        } catch (_) {
+          success = false;
+        }
+      }
+
+      _stoppedController.add({
+        'channelId': channelId,
+        'channelName': channelName,
+        'outputPath': outputPath,
+        'durationSeconds': durationSeconds,
+        'success': success,
+      });
+    } catch (_) {
+    } finally {
+      _current = null;
+      _finishing = false;
+    }
+    return success;
+  }
+}
+"""
+    with open(os.path.join(app_dir, 'lib/core/background_recording_service.dart'), 'w', encoding='utf-8') as f: f.write(bg_service_code)
 
     # 3. إصلاح محرك mpv
     path = os.path.join(app_dir, 'lib/core/mpv_stream_recorder.dart')
