@@ -25,14 +25,9 @@ jobs:
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cd ..
-          
           python3 fix_project.py
-          
           cd app
-          
           sed -i "s/version: .*/version: 1.0.${{ github.run_number }}+${{ github.run_number }}/" pubspec.yaml
-          
-          # توجيه Gradle لاستخدام مرآة Google لتجنب خطأ 429
           if [ -f "android/settings.gradle.kts" ]; then
             sed -i 's|google()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' android/settings.gradle.kts
             sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' android/settings.gradle.kts
@@ -40,7 +35,6 @@ jobs:
             sed -i 's|google()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' android/settings.gradle
             sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }|g' android/settings.gradle
           fi
-          
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
@@ -49,13 +43,13 @@ jobs:
             mkdir -p "android/app/src/main/res/mipmap-$d"
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
-          
           flutter pub get
           flutter build apk --release
       
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
+          # هنا كان الخطأ: تم إزالة حرف v من البداية
           tag_name: 1.0.${{ github.run_number }}
           name: Release 1.0.${{ github.run_number }}
           draft: false
