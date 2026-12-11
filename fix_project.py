@@ -603,46 +603,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         if 'Future<void> _checkForUpdates()' not in c:
             if 'void initState()' in c:
                 c = c.replace('super.initState();', 'super.initState();\n    _checkForUpdates();')
-                # إضافة الدالة قبل آخر قوس
                 last_brace_index = c.rfind('}')
                 c = c[:last_brace_index] + update_logic + c[last_brace_index:]
 
         with open(splash_path, 'w', encoding='utf-8') as f: f.write(c)
 
-    # 8. إضافة FileProvider إلى AndroidManifest.xml
-    manifest_path = os.path.join(app_dir, 'overrides/AndroidManifest.xml')
-    if os.path.exists(manifest_path):
-        with open(manifest_path, 'r', encoding='utf-8') as f: c = f.read()
-        if 'FileProvider' not in c:
-            provider_xml = """
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
-"""
-            c = c.replace('</application>', provider_xml + '    </application>')
-            with open(manifest_path, 'w', encoding='utf-8') as f: f.write(c)
-
-    # 9. إنشاء ملف file_paths.xml
-    xml_dir = os.path.join(app_dir, 'android/app/src/main/res/xml')
-    os.makedirs(xml_dir, exist_ok=True)
-    file_paths_content = """<?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <external-path name="external_files" path="." />
-    <cache-path name="cache" path="." />
-    <files-path name="files" path="." />
-    <external-files-path name="external_files" path="." />
-</paths>
-"""
-    with open(os.path.join(xml_dir, 'file_paths.xml'), 'w', encoding='utf-8') as f:
-        f.write(file_paths_content)
-
-    # 10. إصلاح Gradle
+    # 8. إصلاح Gradle
     kts_path = os.path.join(app_dir, 'android/app/build.gradle.kts')
     groovy_path = os.path.join(app_dir, 'android/app/build.gradle')
     path = kts_path if os.path.exists(kts_path) else groovy_path
