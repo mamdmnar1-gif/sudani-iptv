@@ -22,8 +22,16 @@ jobs:
           flutter create --platforms=android --org com.sudani --project-name iptv /tmp/s
           cp -r /tmp/s/android android
           cd ..
+          
+          # 1. تشغيل سكربت الإصلاح (الذي يحتوي على FFmpeg والمدير الجديد)
           python3 fix_project.py
+          
           cd app
+          
+          # 2. تحديث رقم الإصدار تلقائياً ليعمل التحديث التلقائي
+          sed -i "s/version: .*/version: 1.0.${{ github.run_number }}+${{ github.run_number }}/" pubspec.yaml
+          
+          # 3. تطبيق ملفات التخصيص (المانيفست والأيقونات)
           cp overrides/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           sed -i '/roundIcon/d' android/app/src/main/AndroidManifest.xml
           mkdir -p android/app/src/main/res/xml
@@ -32,14 +40,16 @@ jobs:
             mkdir -p "android/app/src/main/res/mipmap-$d"
             cp "overrides/mipmaps/$d/ic_launcher.png" "android/app/src/main/res/mipmap-$d/ic_launcher.png"
           done
+          
+          # 4. جلب الحزم وبناء التطبيق
           flutter pub get
           flutter build apk --release
       
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.run_number }}
-          name: Release v${{ github.run_number }}
+          tag_name: v1.0.${{ github.run_number }}
+          name: Release v1.0.${{ github.run_number }}
           draft: false
           prerelease: false
           files: app/build/app/outputs/flutter-apk/app-release.apk
