@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>شاهد+ TV - التطبيقات على Google Play</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --gp-green: #01875f;
+            --gp-blue: #1a73e8;
+            --gp-bg: #ffffff;
+            --gp-text: #202124;
+            --gp-text-light: #5f6368;
+            --gp-border: #e8eaed;
+            --app-icon-bg: #ffffff;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Roboto', sans-serif;
+        }
+        body {
+            background-color: var(--gp-bg);
+            color: var(--gp-text);
+            line-height: 1.6;
+        }
+
+        /* Minimal Top Bar (No Search) */
+        .minimal-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            position: sticky;
+            top: 0;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+        }
+        .icon-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 8px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .icon-btn:hover { background: #f1f3f4; }
+        .icon { width: 24px; height: 24px; fill: var(--gp-text); }
+        
+        /* App Header with Smooth Gradient */
+        .app-header {
+            display: flex;
+            padding: 20px 16px;
+            gap: 20px;
+            align-items: flex-start;
+            background: linear-gradient(180deg, #f8faff 0%, #ffffff 100%);
+            border-bottom: 1px solid var(--gp-border);
+        }
+        
+        /* Realistic 3D App Icon */
+        .app-icon-container {
+            width: 88px;
+            height: 88px;
+            border-radius: 24px;
+            background: var(--app-icon-bg);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-shrink: 0;
+            position: relative;
+            box-shadow: 
+                0 10px 25px -5px rgba(0, 0, 0, 0.1),
+                0 8px 10px -6px rgba(0, 0, 0, 0.1),
+                inset 0 -3px 6px rgba(0, 0, 0, 0.05),
+                inset 0 3px 6px rgba(255, 255, 255, 1);
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+        .app-icon-container::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; height: 45%;
+            background: linear-gradient(180deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 100%);
+            border-radius: 24px 24px 0 0;
+            pointer-events: none;
+        }
+        .app-icon-text {
+            font-size: 30px;
+            font-weight: 900;
+            color: #111;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            z-index: 1;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .app-icon-dots { display: flex; gap: 3px; margin: 0 3px; }
+        .app-icon-dot { width: 9px; height: 9px; border-radius: 50%; }
+        .app-icon-dot.g1 { background: linear-gradient(135deg, #00E676, #00BFA5); box-shadow: 0 2px 4px rgba(0,230,118,0.4); }
+        .app-icon-dot.b1 { background: linear-gradient(135deg, #00BCD4, #1a73e8); box-shadow: 0 2px 4px rgba(26,115,232,0.4); }
+        .app-icon-tv { font-size: 11px; color: var(--gp-blue); position: absolute; top: 12px; right: 16px; font-weight: 900; z-index: 2; }
+
+        .app-info { flex: 1; }
+        .app-title { font-size: 26px; font-weight: 700; margin-bottom: 2px; color: var(--gp-text); }
+        .app-dev { font-size: 14px; color: var(--gp-green); font-weight: 500; margin-bottom: 12px; }
+        
+        .app-stats {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-top: 1px solid var(--gp-border);
+            border-bottom: 1px solid var(--gp-border);
+            padding: 12px 0;
+            margin-top: 8px;
+        }
+        .stat-item { text-align: center; flex: 1; border-left: 1px solid var(--gp-border); }
+        .stat-item:first-child { border-left: none; }
+        .stat-value { font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 4px; color: var(--gp-text); }
+        .stat-label { font-size: 12px; color: var(--gp-text-light); margin-top: 4px; }
+        
+        /* Install Button */
+        .install-container { padding: 20px 16px; }
+        .install-btn {
+            display: block; width: 100%; background: var(--gp-green); color: white;
+            text-align: center; padding: 15px; border-radius: 12px;
+            font-size: 18px; font-weight: 700; text-decoration: none;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(1, 135, 95, 0.3);
+        }
+        .install-btn:active { background: #016b4b; transform: scale(0.98); }
+
+        /* Device Compatibility */
+        .device-info {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 13px; color: var(--gp-text-light); margin-top: 15px;
+            justify-content: center;
+        }
+
+        /* New Promo Text Section */
+        .promo-section {
+            padding: 0 16px 24px;
+        }
+        .promo-hero {
+            background: linear-gradient(135deg, #f0f7ff, #e8f0fe);
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid #d2e3fc;
+            text-align: center;
+        }
+        .promo-hero h2 {
+            font-size: 20px;
+            color: #1a73e8;
+            margin-bottom: 10px;
+            font-weight: 900;
+        }
+        .promo-hero p {
+            font-size: 14px;
+            color: #3c4043;
+            font-weight: 500;
+            line-height: 1.7;
+        }
+        
+        .section-title { font-size: 18px; font-weight: 700; margin: 0 0 12px 0; color: var(--gp-text); }
+        
+        .feature-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .feature-item {
+            display: flex;
+            gap: 12px;
+            align-items: flex-start;
+        }
+        .feature-icon-bg {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #e8f0fe;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+        .feature-content h4 {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--gp-text);
+            margin-bottom: 4px;
+        }
+        .feature-content p {
+            font-size: 13px;
+            color: var(--gp-text-light);
+            line-height: 1.6;
+        }
+
+        /* Tags */
+        .tags-container { display: flex; gap: 10px; margin: 24px 16px; flex-wrap: wrap; }
+        .tag { padding: 8px 18px; border: 1px solid var(--gp-border); border-radius: 24px; font-size: 13px; color: var(--gp-text-light); background: #f8f9fa; }
+
+        /* Data Safety */
+        .safety-section { margin: 0 16px 24px; padding: 16px; border: 1px solid var(--gp-border); border-radius: 16px; background: #f8f9fa; }
+        .safety-header { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; margin-bottom: 10px; color: var(--gp-text); }
+        .safety-text { font-size: 13px; color: var(--gp-text-light); line-height: 1.6; }
+
+        /* Footer */
+        .footer { padding: 30px 16px; border-top: 1px solid var(--gp-border); text-align: center; margin-top: 20px; background: #fafafa; }
+        .qr-code { width: 120px; height: 120px; margin-bottom: 15px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .footer-text { font-size: 13px; color: var(--gp-text-light); font-weight: 500; }
+    </style>
+</head>
+<body>
+
+    <!-- Minimal Top Bar -->
+    <div class="minimal-top-bar">
+        <button class="icon-btn">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        </button>
+        <button class="icon-btn">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+        </button>
+    </div>
+
+    <!-- App Header -->
+    <div class="app-header">
+        <div class="app-icon-container">
+            <span class="app-icon-tv">TV</span>
+            <div class="app-icon-text">
+                شاهد
+                <div class="app-icon-dots">
+                    <div class="app-icon-dot g1"></div>
+                    <div class="app-icon-dot b1"></div>
+                </div>
+                +
+            </div>
+        </div>
+        <div class="app-info">
+            <h1 class="app-title">شاهد+ TV</h1>
+            <div class="app-dev">Shahid Plus Media</div>
+            <div class="app-stats">
+                <div class="stat-item">
+                    <div class="stat-value">4.9 <svg style="width: 16px; height: 16px; fill: var(--gp-text);" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></div>
+                    <div class="stat-label">12 ألف مراجعة</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">+100 ألف</div>
+                    <div class="stat-label">تنزيل</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">3+</div>
+                    <div class="stat-label">العمر</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Install Button -->
+    <div class="install-container">
+        <a href="https://github.com/mamdmarnar1-gif/sudani-iptv/releases/latest/download/app-release.apk" class="install-btn">
+            تثبيت
+        </a>
+        <div class="device-info">
+            <svg style="width: 18px; height: 18px; fill: var(--gp-text-light);" viewBox="0 0 24 24"><path d="M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z"/></svg>
+            هذا التطبيق متاح لهاتفك
+        </div>
+    </div>
+
+    <!-- Promo Section (Replaced Screenshots) -->
+    <div class="promo-section">
+        <!-- Hero Banner -->
+        <div class="promo-hero">
+            <h2>رقم 1 في العالم لمشاهدة القنوات! 🌍🔥</h2>
+            <p>تطبيق شاهد+ مو مجرد تطبيق بث عادي؛ هذا عالم كامل يجمع المباريات والبطولات مع مكتبة ضخمة تتجاوز 13,000 قناة، وميزات ذكية تريحك وتخليك على الموعد دائماً.</p>
+        </div>
+
+        <!-- Features List -->
+        <h2 class="section-title">ليش تطبيق شاهد+ يتفوق على الكل؟</h2>
+        
+        <div class="feature-list">
+            <div class="feature-item">
+                <div class="feature-icon-bg">🏆</div>
+                <div class="feature-content">
+                    <h4>رقم 1 في العالم</h4>
+                    <p>بأكبر مكتبة قنوات متنوعة في مكان واحد.</p>
+                </div>
+            </div>
+            
+            <div class="feature-item">
+                <div class="feature-icon-bg">⏺️</div>
+                <div class="feature-content">
+                    <h4>تسجيل القنوات بسهولة</h4>
+                    <p>سجّل المباراة أو القناة اللي تهمك، وتابع قناة ثانية بكل سلاسة بدون ما يفوتك شيء.</p>
+                </div>
+            </div>
+
+            <div class="feature-item">
+                <div class="feature-icon-bg">📴</div>
+                <div class="feature-content">
+                    <h4>مشاهدة لاحقاً بدون إنترنت</h4>
+                    <p>سجّل واطلع من التطبيق، وارجع شوف اللي سجلته في أي وقت أوفلاين وبدون اتصال بالنت!</p>
+                </div>
+            </div>
+
+            <div class="feature-item">
+                <div class="feature-icon-bg">📺</div>
+                <div class="feature-content">
+                    <h4>بث مباشر بجودات متعددة</h4>
+                    <p>تناسب سرعة اتصالك وتجربة استخدام سريعة.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="tags-container">
+        <div class="tag">بث مباشر</div>
+        <div class="tag">تسجيل</div>
+        <div class="tag">أخبار</div>
+        <div class="tag">رياضة</div>
+        <div class="tag">أفلام</div>
+    </div>
+
+    <!-- Data Safety -->
+    <div class="safety-section">
+        <div class="safety-header">
+            <svg style="width: 24px; height: 24px; fill: var(--gp-green);" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+            الأمان
+        </div>
+        <div class="safety-text">
+            <strong>بيانات التطبيق:</strong> لا يجمع هذا التطبيق أي بيانات شخصية. يتم حفظ سجل المشاهدة والتسجيلات محلياً على جهازك فقط. التحديثات تتم مباشرة عبر GitHub بأمان تام.
+        </div>
+    </div>
+
+    <!-- Footer with QR -->
+    <div class="footer">
+        <p style="font-size: 15px; font-weight: 700; margin-bottom: 15px; color: var(--gp-text);">امسح الرمز للتحميل على هاتفك</p>
+        <img class="qr-code" src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://github.com/mamdmarnar1-gif/sudani-iptv/releases/latest/download/app-release.apk" alt="QR Code">
+        <div class="footer-text">الإصدار الأحدث | يعمل على أندرويد 5.0+</div>
+    </div>
+
+</body>
+</html>
